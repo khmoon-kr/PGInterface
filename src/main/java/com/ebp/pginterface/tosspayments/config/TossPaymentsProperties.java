@@ -1,0 +1,45 @@
+package com.ebp.pginterface.tosspayments.config;
+
+import jakarta.validation.constraints.NotBlank;
+import java.time.Duration;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.springframework.validation.annotation.Validated;
+
+@Validated
+@ConfigurationProperties(prefix = "toss.payments")
+public record TossPaymentsProperties(
+        @DefaultValue(DEFAULT_BASE_URL) String baseUrl,
+        @NotBlank String secretKey,
+        @DefaultValue("5s") Duration connectTimeout,
+        @DefaultValue("20s") Duration readTimeout,
+        String encryptionKey
+) {
+
+    public static final String DEFAULT_BASE_URL = "https://api.tosspayments.com";
+    public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    public static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(20);
+
+    public TossPaymentsProperties {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            baseUrl = DEFAULT_BASE_URL;
+        }
+        if (connectTimeout == null) {
+            connectTimeout = DEFAULT_CONNECT_TIMEOUT;
+        }
+        if (readTimeout == null) {
+            readTimeout = DEFAULT_READ_TIMEOUT;
+        }
+    }
+
+    @Override
+    public String toString() {
+        return "TossPaymentsProperties["
+                + "baseUrl=" + baseUrl
+                + ", secretKey=[MASKED]"
+                + ", connectTimeout=" + connectTimeout
+                + ", readTimeout=" + readTimeout
+                + ", encryptionKey=[MASKED]"
+                + ']';
+    }
+}
