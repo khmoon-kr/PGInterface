@@ -11,7 +11,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * {@code nebp.pg.v2.tosspayments} 프리픽스로 바인딩하는 설정 프로퍼티 레코드입니다.
  *
  * <p>멀티 스토어 환경에서는 가맹점마다 API 인증 키가 달라지므로 시크릿 키를 설정 파일에
- * 고정하지 않고 요청마다 {@link com.nebp.pginterface.v2.core.domain.PgCredentials}로 전달받습니다.
+ * 고정하지 않고 요청마다 {@link com.nebp.pginterface.v2.core.http.BasicAuth}로 전달받습니다.
  *
  * @param baseUrl 토스페이먼츠 API 기본 URL(기본값: {@value #DEFAULT_BASE_URL})
  * @param connectTimeout TCP 연결 타임아웃(양수, 기본값 5초)

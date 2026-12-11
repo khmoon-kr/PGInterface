@@ -16,8 +16,9 @@ public final class SensitiveDataMasker {
     private static final String MASK = "[MASKED]";
     private static final Pattern BILLING_URI_PATTERN =
             Pattern.compile("(/v1/billing/)(?!authorizations(?:/|$))([^/?#]+)");
-    private static final Pattern SENSITIVE_JSON_FIELD_PATTERN =
-            Pattern.compile("\"(billingKey|secretKey|clientKey|authKey)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"");
+    private static final Pattern SENSITIVE_JSON_FIELD_PATTERN = Pattern.compile(
+            "\"(billingKey|secretKey|clientKey|authKey|accessToken)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\""
+    );
 
     /**
      * 유틸리티 클래스의 인스턴스화를 방지하는 private 생성자입니다.
@@ -40,7 +41,8 @@ public final class SensitiveDataMasker {
     }
 
     /**
-     * HTTP 헤더 맵에서 {@code Authorization} 헤더 값을 {@code Basic [MASKED]}로 가려 사본 맵을 반환합니다.
+     * HTTP 헤더 맵에서 {@code Authorization} 헤더 값을 스킴({@code Basic [MASKED]},
+     * {@code Bearer [MASKED]} 등)만 남기고 가려 사본 맵을 반환합니다.
      *
      * @param headers 원본 {@link HttpHeaders}
      * @return 인증 헤더가 마스킹된 헤더 맵
@@ -52,17 +54,40 @@ public final class SensitiveDataMasker {
         }
         headers.forEach((name, values) -> {
             if (HttpHeaders.AUTHORIZATION.equalsIgnoreCase(name)) {
-                masked.put(name, List.of("Basic " + MASK));
+                List<String> maskedValues = (values == null || values.isEmpty())
+                        ? List.of(MASK)
+                        : values.stream().map(SensitiveDataMasker::maskAuthorizationValue).toList();
+                masked.put(name, maskedValues);
             } else {
-                masked.put(name, List.copyOf(values));
+                masked.put(name, values != null ? List.copyOf(values) : List.of());
             }
         });
         return masked;
     }
 
     /**
-     * JSON 문자열 내 {@code billingKey}, {@code secretKey}, {@code clientKey}, {@code authKey} 필드 값을
-     * {@code [MASKED]}로 치환합니다.
+     * 단일 {@code Authorization} 헤더 값에서 인증 스킴({@code Basic}, {@code Bearer})만 보존하고
+     * 자격 증명 토큰 본문은 {@code [MASKED]}로 치환합니다.
+     *
+     * @param value 원본 {@code Authorization} 헤더 값
+     * @return 토큰이 마스킹된 인증 헤더 문자열
+     */
+    private static String maskAuthorizationValue(String value) {
+        if (value == null) {
+            return MASK;
+        }
+        if (value.regionMatches(true, 0, "Basic ", 0, 6)) {
+            return "Basic " + MASK;
+        }
+        if (value.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            return "Bearer " + MASK;
+        }
+        return MASK;
+    }
+
+    /**
+     * JSON 문자열 내 {@code billingKey}, {@code secretKey}, {@code clientKey}, {@code authKey},
+     * {@code accessToken} 필드 값을 {@code [MASKED]}로 치환합니다.
      *
      * @param body 원본 JSON 본문 문자열
      * @return 민감 필드가 마스킹된 JSON 문자열(공백이거나 {@code null}이면 빈 문자열)

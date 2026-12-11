@@ -10,9 +10,9 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-import com.nebp.pginterface.v2.core.domain.PgCredentials;
 import com.nebp.pginterface.v2.core.exception.PgApiException;
 import com.nebp.pginterface.v2.core.exception.PgTransportException;
+import com.nebp.pginterface.v2.core.http.BasicAuth;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsRestClientConfig;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingChargeRequest;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingIssueRequest;
@@ -53,7 +53,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 class TossPaymentsClientTest {
 
     private static final String TEST_SECRET_KEY = "test_sk_zXLkKEypNArWmo50nX3lmeaxYG5R";
-    private static final PgCredentials DEFAULT_CREDENTIALS = PgCredentials.ofSecretKey(TEST_SECRET_KEY);
+    private static final BasicAuth DEFAULT_AUTH = BasicAuth.of(TEST_SECRET_KEY);
     private static final String EXPECTED_BASIC_AUTH =
             "Basic dGVzdF9za196WExrS0V5cE5BcldtbzUwblgzbG1lYXhZRzVSOg==";
 
@@ -64,7 +64,7 @@ class TossPaymentsClientTest {
     private MockRestServiceServer server;
 
     /**
-     * 토스페이 승인 요청 시 전달된 {@link PgCredentials} 기반 Basic Auth·{@code Idempotency-Key} 헤더가 전송되고,
+     * 토스페이 승인 요청 시 전달된 {@link BasicAuth} 기반 Basic Auth·{@code Idempotency-Key} 헤더가 전송되고,
      * 알 수 없는 필드를 무시한 채 복합 응답({@code easyPay} + {@code card})을 역직렬화하는지 검증합니다.
      */
     @Test
@@ -107,7 +107,7 @@ class TossPaymentsClientTest {
                 .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
 
         TossPaymentsPaymentResponse response = client.confirm(
-                DEFAULT_CREDENTIALS,
+                DEFAULT_AUTH,
                 new TossPaymentsConfirmRequest("tviva20261210123456ABC", "ORD-20261210-0001", 15000L),
                 "ORD-20261210-0001"
         );
@@ -150,7 +150,7 @@ class TossPaymentsClientTest {
                 .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
 
         TossPaymentsPaymentResponse response = client.confirm(
-                DEFAULT_CREDENTIALS,
+                DEFAULT_AUTH,
                 new TossPaymentsConfirmRequest("tviva20261210QUICK01", "ORD-20261210-0002", 25000L),
                 "ORD-20261210-0002"
         );
@@ -190,7 +190,7 @@ class TossPaymentsClientTest {
                 .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
 
         TossPaymentsBillingIssueResponse response = client.issueBillingKey(
-                DEFAULT_CREDENTIALS,
+                DEFAULT_AUTH,
                 new TossPaymentsBillingIssueRequest("auth_key_from_callback", "CUST-EBP-98765")
         );
 
@@ -236,7 +236,7 @@ class TossPaymentsClientTest {
                 .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
 
         TossPaymentsPaymentResponse response = client.chargeBilling(
-                DEFAULT_CREDENTIALS,
+                DEFAULT_AUTH,
                 "billing_key_secret_value",
                 new TossPaymentsBillingChargeRequest(
                         "CUST-EBP-98765",
@@ -292,7 +292,7 @@ class TossPaymentsClientTest {
                 .andRespond(withSuccess(fullCancelJson, MediaType.APPLICATION_JSON));
 
         TossPaymentsPaymentResponse fullResponse = client.cancel(
-                DEFAULT_CREDENTIALS,
+                DEFAULT_AUTH,
                 "tviva20261210123456ABC",
                 TossPaymentsCancelRequest.fullCancel("고객 요청 취소"),
                 "CANCEL-REQ-1"
@@ -333,7 +333,7 @@ class TossPaymentsClientTest {
                 .andRespond(withSuccess(partialCancelJson, MediaType.APPLICATION_JSON));
 
         TossPaymentsPaymentResponse partialResponse = client.cancel(
-                DEFAULT_CREDENTIALS,
+                DEFAULT_AUTH,
                 "tviva20261210123456ABC",
                 TossPaymentsCancelRequest.partialCancel("부분 환불", 5000L),
                 "CANCEL-REQ-2"
@@ -366,7 +366,7 @@ class TossPaymentsClientTest {
                 .andExpect(header(HttpHeaders.AUTHORIZATION, EXPECTED_BASIC_AUTH))
                 .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
 
-        TossPaymentsPaymentResponse response = client.getPaymentByOrderId(DEFAULT_CREDENTIALS, "ORD-20261210-0001");
+        TossPaymentsPaymentResponse response = client.getPaymentByOrderId(DEFAULT_AUTH, "ORD-20261210-0001");
 
         server.verify();
         assertThat(response.orderId()).isEqualTo("ORD-20261210-0001");
@@ -393,7 +393,7 @@ class TossPaymentsClientTest {
                         .body(error400));
 
         assertThatThrownBy(() -> client.confirm(
-                DEFAULT_CREDENTIALS,
+                DEFAULT_AUTH,
                 new TossPaymentsConfirmRequest("pk", "ord", 1000L),
                 "ord"
         ))
@@ -424,7 +424,7 @@ class TossPaymentsClientTest {
                         .body(error502));
 
         assertThatThrownBy(() -> client.confirm(
-                DEFAULT_CREDENTIALS,
+                DEFAULT_AUTH,
                 new TossPaymentsConfirmRequest("pk", "ord", 1000L),
                 "ord"
         ))
@@ -456,7 +456,7 @@ class TossPaymentsClientTest {
                 .andRespond(withException(new SocketTimeoutException("Read timed out")));
 
         assertThatThrownBy(() -> client.chargeBilling(
-                DEFAULT_CREDENTIALS,
+                DEFAULT_AUTH,
                 "secret_bk_999",
                 new TossPaymentsBillingChargeRequest("CUST-1", 10000L, "ORD-TO-1", "정기 결제", null, null),
                 "ORD-TO-1"
@@ -485,11 +485,11 @@ class TossPaymentsClientTest {
      */
     @Test
     void pathSegmentValidationRejectsBlankOrPathTraversalBeforeHttpCall() {
-        assertThatThrownBy(() -> client.getPaymentByOrderId(DEFAULT_CREDENTIALS, "../orders"))
+        assertThatThrownBy(() -> client.getPaymentByOrderId(DEFAULT_AUTH, "../orders"))
                 .isInstanceOf(IllegalArgumentException.class);
 
         assertThatThrownBy(() -> client.cancel(
-                DEFAULT_CREDENTIALS,
+                DEFAULT_AUTH,
                 "pk/../../x",
                 TossPaymentsCancelRequest.fullCancel("reason"),
                 "idemp"
@@ -497,7 +497,7 @@ class TossPaymentsClientTest {
                 .isInstanceOf(IllegalArgumentException.class);
 
         assertThatThrownBy(() -> client.chargeBilling(
-                DEFAULT_CREDENTIALS,
+                DEFAULT_AUTH,
                 "   ",
                 new TossPaymentsBillingChargeRequest("CUST-1", 1000L, "ORD-1", "상품", null, null),
                 "idemp"
@@ -509,7 +509,7 @@ class TossPaymentsClientTest {
 
     /**
      * 하나의 싱글턴 {@link TossPaymentsClient} 인스턴스로 스토어 A와 스토어 B의
-     * 서로 다른 {@link PgCredentials}를 연속 호출할 때 각 스토어의 Basic Auth 헤더가
+     * 서로 다른 {@link BasicAuth}를 연속 호출할 때 각 스토어의 Basic Auth 헤더가
      * 정확히 분리 전송되고, 로그에는 시크릿 키와 Base64 토큰이 노출되지 않는지 검증합니다.
      *
      * @param output 테스트 실행 중 캡처된 로그 출력
@@ -546,7 +546,7 @@ class TossPaymentsClientTest {
                 .andRespond(withSuccess(okStoreA, MediaType.APPLICATION_JSON));
 
         TossPaymentsPaymentResponse responseA = client.confirm(
-                PgCredentials.ofSecretKey(storeASecret),
+                BasicAuth.of(storeASecret),
                 new TossPaymentsConfirmRequest("pk_store_a", "ORD-STORE-A", 10000L),
                 "ORD-STORE-A"
         );
@@ -561,7 +561,7 @@ class TossPaymentsClientTest {
                 .andRespond(withSuccess(okStoreB, MediaType.APPLICATION_JSON));
 
         TossPaymentsPaymentResponse responseB = client.confirm(
-                PgCredentials.ofSecretKey(storeBSecret),
+                BasicAuth.of(storeBSecret),
                 new TossPaymentsConfirmRequest("pk_store_b", "ORD-STORE-B", 20000L),
                 "ORD-STORE-B"
         );
@@ -577,7 +577,7 @@ class TossPaymentsClientTest {
     }
 
     /**
-     * {@code null} {@link PgCredentials} 또는 Basic Auth 구분자 콜론({@code :})이 포함된
+     * {@code null} {@link BasicAuth} 또는 Basic Auth 구분자 콜론({@code :})이 포함된
      * 시크릿 키가 HTTP 호출 전에 즉시 차단되는지 검증합니다.
      */
     @Test
@@ -588,10 +588,8 @@ class TossPaymentsClientTest {
                 "ord"
         )).isInstanceOf(NullPointerException.class);
 
-        assertThatThrownBy(() -> client.getPaymentByOrderId(
-                PgCredentials.ofSecretKey("sk_invalid:colon"),
-                "ORD-1"
-        )).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> BasicAuth.of("sk_invalid:colon"))
+                .isInstanceOf(IllegalArgumentException.class);
 
         server.verify();
     }
