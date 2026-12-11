@@ -386,4 +386,26 @@ class TossPaymentsClientTest {
 
         server.verify();
     }
+
+    @Test
+    void pathSegmentValidationRejectsBlankOrPathTraversalBeforeHttpCall() {
+        assertThatThrownBy(() -> client.getPaymentByOrderId("../orders"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> client.cancel(
+                "pk/../../x",
+                TossCancelRequest.fullCancel("reason"),
+                "idemp"
+        ))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> client.chargeBilling(
+                "   ",
+                new TossBillingChargeRequest("CUST-1", 1000L, "ORD-1", "상품", null, null),
+                "idemp"
+        ))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        server.verify();
+    }
 }

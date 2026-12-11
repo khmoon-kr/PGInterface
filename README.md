@@ -52,3 +52,7 @@ nebp:
 ```bash
 ./gradlew clean build
 ```
+
+## 개발 및 리뷰 규칙
+
+- 라이브러리 설계·보안·결제 정합성 규칙과 코드 리뷰 체크리스트는 [AGENTS.md](./AGENTS.md)를 참고하세요(`V2ArchitectureTest`로 자동 검증 포함).

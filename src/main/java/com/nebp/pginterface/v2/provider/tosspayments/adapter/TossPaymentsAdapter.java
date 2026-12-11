@@ -4,7 +4,6 @@ import com.nebp.pginterface.v2.core.domain.EbpPaymentMethodType;
 import com.nebp.pginterface.v2.core.domain.PaymentExecutionResult;
 import com.nebp.pginterface.v2.core.domain.PaymentIntentCommand;
 import com.nebp.pginterface.v2.core.domain.PaymentResultStatus;
-import com.nebp.pginterface.v2.core.domain.ReconcileState;
 import com.nebp.pginterface.v2.core.domain.SavedPaymentMethod;
 import com.nebp.pginterface.v2.core.domain.SavedPaymentMethodPort;
 import com.nebp.pginterface.v2.core.domain.SavedPaymentMethodStatus;
@@ -12,6 +11,7 @@ import com.nebp.pginterface.v2.core.exception.PaymentAmountMismatchException;
 import com.nebp.pginterface.v2.core.exception.PaymentErrorAction;
 import com.nebp.pginterface.v2.core.exception.PgBusinessException;
 import com.nebp.pginterface.v2.core.security.BillingKeyCrypto;
+import com.nebp.pginterface.v2.core.support.SensitiveDataMasker;
 import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsClient;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingChargeRequest;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueRequest;
@@ -80,6 +80,14 @@ public class TossPaymentsAdapter {
 
         try {
             TossPaymentResponse response = client.cancel(paymentKey, request, cancelRequestId);
+            if (response == null) {
+                return PaymentExecutionResult.unknown(
+                        orderId,
+                        paymentKey,
+                        null,
+                        "Empty PG cancel response"
+                );
+            }
             PaymentResultStatus cancelStatus = "PARTIAL_CANCELED".equalsIgnoreCase(response.status())
                     ? PaymentResultStatus.PARTIAL_CANCELED
                     : PaymentResultStatus.CANCELED;
@@ -97,7 +105,7 @@ public class TossPaymentsAdapter {
                     orderId,
                     paymentKey,
                     null,
-                    "Network/timeout error during cancel: " + ex.getMessage()
+                    "Network/timeout error during cancel: " + SensitiveDataMasker.maskFreeText(ex.getMessage())
             );
         } catch (TossApiException ex) {
             if (ex.is5xxServerError()) {
@@ -117,13 +125,13 @@ public class TossPaymentsAdapter {
 
         try {
             TossPaymentResponse payment = client.getPaymentByOrderId(orderId);
-            return mapQueriedPaymentResult(orderId, payment, null);
+            return mapQueriedPaymentResult(orderId, payment, null, null);
         } catch (ResourceAccessException ex) {
             return PaymentExecutionResult.unknown(
                     orderId,
                     null,
                     null,
-                    "Network/timeout error during reconciliation: " + ex.getMessage()
+                    "Network/timeout error during reconciliation: " + SensitiveDataMasker.maskFreeText(ex.getMessage())
             );
         } catch (TossApiException ex) {
             if (ex.getHttpStatus().value() == 404) {
@@ -154,16 +162,16 @@ public class TossPaymentsAdapter {
 
         try {
             TossPaymentResponse response = client.confirm(request, intent.orderId());
-            return toApprovedResult(response, null);
+            return verifyAndMapApprovedPayment(response, intent.orderId(), intent.expectedAmount(), null);
         } catch (ResourceAccessException ex) {
             return PaymentExecutionResult.unknown(
                     intent.orderId(),
                     intent.paymentKey(),
                     null,
-                    "Network/timeout error during confirm: " + ex.getMessage()
+                    "Network/timeout error during confirm: " + SensitiveDataMasker.maskFreeText(ex.getMessage())
             );
         } catch (TossApiException ex) {
-            return handlePaymentException(ex, intent.orderId(), intent.paymentKey(), null);
+            return handlePaymentException(ex, intent.orderId(), intent.paymentKey(), intent.expectedAmount(), null);
         }
     }
 
@@ -187,7 +195,8 @@ public class TossPaymentsAdapter {
                     intent.orderId(),
                     null,
                     null,
-                    "Network/timeout error during billing key issuance: " + ex.getMessage()
+                    "Network/timeout error during billing key issuance: "
+                            + SensitiveDataMasker.maskFreeText(ex.getMessage())
             );
         } catch (TossApiException ex) {
             if (ex.is5xxServerError()) {
@@ -285,16 +294,16 @@ public class TossPaymentsAdapter {
 
         try {
             TossPaymentResponse response = client.chargeBilling(plainBillingKey, request, intent.orderId());
-            return toApprovedResult(response, savedPaymentMethodId);
+            return verifyAndMapApprovedPayment(response, intent.orderId(), intent.expectedAmount(), savedPaymentMethodId);
         } catch (ResourceAccessException ex) {
             return PaymentExecutionResult.unknown(
                     intent.orderId(),
                     null,
                     savedPaymentMethodId,
-                    "Network/timeout error during billing charge: " + ex.getMessage()
+                    "Network/timeout error during billing charge: " + SensitiveDataMasker.maskFreeText(ex.getMessage())
             );
         } catch (TossApiException ex) {
-            return handlePaymentException(ex, intent.orderId(), null, savedPaymentMethodId);
+            return handlePaymentException(ex, intent.orderId(), null, intent.expectedAmount(), savedPaymentMethodId);
         }
     }
 
@@ -302,6 +311,7 @@ public class TossPaymentsAdapter {
             TossApiException ex,
             String orderId,
             String paymentKey,
+            Long expectedAmount,
             String savedPaymentMethodId
     ) {
         if (ex.is5xxServerError()) {
@@ -309,12 +319,13 @@ public class TossPaymentsAdapter {
                     orderId,
                     paymentKey,
                     savedPaymentMethodId,
-                    "PG 5xx error [" + ex.getHttpStatus().value() + "] " + ex.getErrorCode() + ": " + ex.getErrorMessage()
+                    "PG 5xx error [" + ex.getHttpStatus().value() + "] "
+                            + ex.getErrorCode() + ": " + SensitiveDataMasker.maskFreeText(ex.getErrorMessage())
             );
         }
 
         if (ex.matches(TossErrorCode.ALREADY_PROCESSED_PAYMENT)) {
-            return lookupIdempotently(orderId, paymentKey, savedPaymentMethodId);
+            return lookupIdempotently(orderId, paymentKey, expectedAmount, savedPaymentMethodId);
         }
 
         throw map4xxException(ex, savedPaymentMethodId);
@@ -323,17 +334,19 @@ public class TossPaymentsAdapter {
     private PaymentExecutionResult lookupIdempotently(
             String orderId,
             String paymentKey,
+            Long expectedAmount,
             String savedPaymentMethodId
     ) {
         try {
             TossPaymentResponse existing = client.getPaymentByOrderId(orderId);
-            return mapQueriedPaymentResult(orderId, existing, savedPaymentMethodId);
+            return mapQueriedPaymentResult(orderId, existing, expectedAmount, savedPaymentMethodId);
         } catch (ResourceAccessException ex) {
             return PaymentExecutionResult.unknown(
                     orderId,
                     paymentKey,
                     savedPaymentMethodId,
-                    "Network/timeout error during idempotent order lookup: " + ex.getMessage()
+                    "Network/timeout error during idempotent order lookup: "
+                            + SensitiveDataMasker.maskFreeText(ex.getMessage())
             );
         } catch (TossApiException lookupEx) {
             if (lookupEx.is5xxServerError()) {
@@ -346,6 +359,47 @@ public class TossPaymentsAdapter {
             }
             throw map4xxException(lookupEx, savedPaymentMethodId);
         }
+    }
+
+    private PaymentExecutionResult verifyAndMapApprovedPayment(
+            TossPaymentResponse payment,
+            String expectedOrderId,
+            Long expectedAmount,
+            String savedPaymentMethodId
+    ) {
+        if (payment == null) {
+            return PaymentExecutionResult.unknown(
+                    expectedOrderId,
+                    null,
+                    savedPaymentMethodId,
+                    "Empty PG payment response"
+            );
+        }
+        if (expectedAmount != null
+                && (payment.totalAmount() == null || !expectedAmount.equals(payment.totalAmount()))) {
+            throw new PaymentAmountMismatchException(
+                    expectedAmount,
+                    payment.totalAmount() != null ? payment.totalAmount() : 0L
+            );
+        }
+        String status = payment.status();
+        if ("DONE".equalsIgnoreCase(status)) {
+            return toApprovedResult(payment, savedPaymentMethodId);
+        }
+        if ("ABORTED".equalsIgnoreCase(status) || "EXPIRED".equalsIgnoreCase(status)) {
+            throw new PgBusinessException(
+                    "PAYMENT_NOT_APPROVED",
+                    "PG returned terminal non-approved status: " + status,
+                    false,
+                    PaymentErrorAction.REINITIATE_PAYMENT
+            );
+        }
+        return PaymentExecutionResult.unknown(
+                payment.orderId() != null ? payment.orderId() : expectedOrderId,
+                payment.paymentKey(),
+                savedPaymentMethodId,
+                "Non-terminal PG status: " + status
+        );
     }
 
     private PaymentExecutionResult toApprovedResult(TossPaymentResponse payment, String savedPaymentMethodId) {
@@ -362,15 +416,15 @@ public class TossPaymentsAdapter {
     private PaymentExecutionResult mapQueriedPaymentResult(
             String orderId,
             TossPaymentResponse payment,
+            Long expectedAmount,
             String savedPaymentMethodId
     ) {
         if (payment == null) {
-            return PaymentExecutionResult.notFound(orderId);
+            return expectedAmount != null
+                    ? PaymentExecutionResult.unknown(orderId, null, savedPaymentMethodId, "Empty PG payment response")
+                    : PaymentExecutionResult.notFound(orderId);
         }
         String status = payment.status();
-        if ("DONE".equalsIgnoreCase(status)) {
-            return toApprovedResult(payment, savedPaymentMethodId);
-        }
         if ("CANCELED".equalsIgnoreCase(status) || "PARTIAL_CANCELED".equalsIgnoreCase(status)) {
             PaymentResultStatus resultStatus = "PARTIAL_CANCELED".equalsIgnoreCase(status)
                     ? PaymentResultStatus.PARTIAL_CANCELED
@@ -385,17 +439,7 @@ public class TossPaymentsAdapter {
                     payment
             );
         }
-        return new PaymentExecutionResult(
-                PaymentResultStatus.UNKNOWN,
-                ReconcileState.PENDING_RECONCILE,
-                payment.orderId() != null ? payment.orderId() : orderId,
-                payment.paymentKey(),
-                payment.totalAmount(),
-                payment.balanceAmount(),
-                savedPaymentMethodId,
-                payment,
-                "Non-terminal PG status: " + status
-        );
+        return verifyAndMapApprovedPayment(payment, orderId, expectedAmount, savedPaymentMethodId);
     }
 
     private PgBusinessException map4xxException(TossApiException ex, String savedPaymentMethodId) {

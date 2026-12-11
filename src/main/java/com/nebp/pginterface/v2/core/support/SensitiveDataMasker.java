@@ -13,7 +13,7 @@ public final class SensitiveDataMasker {
     private static final Pattern BILLING_URI_PATTERN =
             Pattern.compile("(/v1/billing/)(?!authorizations(?:/|$))([^/?#]+)");
     private static final Pattern SENSITIVE_JSON_FIELD_PATTERN =
-            Pattern.compile("\"(billingKey|secretKey)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"");
+            Pattern.compile("\"(billingKey|secretKey|authKey)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"");
 
     private SensitiveDataMasker() {
     }
@@ -45,5 +45,13 @@ public final class SensitiveDataMasker {
             return "";
         }
         return SENSITIVE_JSON_FIELD_PATTERN.matcher(body).replaceAll("\"$1\":\"" + MASK + "\"");
+    }
+
+    public static String maskFreeText(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        String uriMasked = BILLING_URI_PATTERN.matcher(text).replaceAll("$1" + MASK);
+        return SENSITIVE_JSON_FIELD_PATTERN.matcher(uriMasked).replaceAll("\"$1\":\"" + MASK + "\"");
     }
 }

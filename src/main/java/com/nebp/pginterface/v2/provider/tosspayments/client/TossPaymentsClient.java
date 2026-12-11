@@ -1,6 +1,7 @@
 package com.nebp.pginterface.v2.provider.tosspayments.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nebp.pginterface.v2.core.support.SensitiveDataMasker;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingChargeRequest;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueRequest;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueResponse;
@@ -12,6 +13,7 @@ import com.nebp.pginterface.v2.provider.tosspayments.exception.TossApiException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Objects;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpRequest;
@@ -39,6 +41,7 @@ public class TossPaymentsClient {
     }
 
     public TossPaymentResponse confirm(TossConfirmRequest request, String idempotencyKey) {
+        Objects.requireNonNull(request, "request must not be null");
         return restClient.post()
                 .uri("/v1/payments/confirm")
                 .headers(headers -> applyIdempotencyKey(headers, idempotencyKey))
@@ -49,6 +52,7 @@ public class TossPaymentsClient {
     }
 
     public TossBillingIssueResponse issueBillingKey(TossBillingIssueRequest request) {
+        Objects.requireNonNull(request, "request must not be null");
         return restClient.post()
                 .uri("/v1/billing/authorizations/issue")
                 .body(request)
@@ -62,6 +66,8 @@ public class TossPaymentsClient {
             TossBillingChargeRequest request,
             String idempotencyKey
     ) {
+        requireSafePathSegment(billingKey, "billingKey");
+        Objects.requireNonNull(request, "request must not be null");
         return restClient.post()
                 .uri("/v1/billing/{billingKey}", billingKey)
                 .headers(headers -> applyIdempotencyKey(headers, idempotencyKey))
@@ -76,6 +82,8 @@ public class TossPaymentsClient {
             TossCancelRequest request,
             String idempotencyKey
     ) {
+        requireSafePathSegment(paymentKey, "paymentKey");
+        Objects.requireNonNull(request, "request must not be null");
         return restClient.post()
                 .uri("/v1/payments/{paymentKey}/cancel", paymentKey)
                 .headers(headers -> applyIdempotencyKey(headers, idempotencyKey))
@@ -86,6 +94,7 @@ public class TossPaymentsClient {
     }
 
     public TossPaymentResponse getPaymentByOrderId(String orderId) {
+        requireSafePathSegment(orderId, "orderId");
         return restClient.get()
                 .uri("/v1/payments/orders/{orderId}", orderId)
                 .retrieve()
@@ -96,6 +105,21 @@ public class TossPaymentsClient {
     private void applyIdempotencyKey(HttpHeaders headers, String idempotencyKey) {
         if (StringUtils.hasText(idempotencyKey)) {
             headers.set(IDEMPOTENCY_KEY_HEADER, idempotencyKey);
+        }
+    }
+
+    private static void requireSafePathSegment(String value, String fieldName) {
+        if (!StringUtils.hasText(value)
+                || value.contains("/")
+                || value.contains("\\")
+                || value.contains("..")) {
+            throw new IllegalArgumentException(fieldName + " contains invalid path characters or is blank");
+        }
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (Character.isWhitespace(ch) || Character.isISOControl(ch)) {
+                throw new IllegalArgumentException(fieldName + " contains invalid path characters or is blank");
+            }
         }
     }
 
@@ -121,7 +145,7 @@ public class TossPaymentsClient {
             } catch (Exception ignored) {
                 String rawBody = new String(bodyBytes, StandardCharsets.UTF_8);
                 if (StringUtils.hasText(rawBody)) {
-                    errorMessage = rawBody;
+                    errorMessage = SensitiveDataMasker.maskFreeText(rawBody);
                 }
             }
         }

@@ -117,4 +117,23 @@ public record PaymentIntentCommand(
                 false
         );
     }
+
+    @Override
+    public String toString() {
+        return "PaymentIntentCommand["
+                + "methodType=" + methodType
+                + ", mode=" + mode
+                + ", paymentKey=" + paymentKey
+                + ", authKey=" + (authKey != null ? "[MASKED]" : null)
+                + ", customerKey=" + customerKey
+                + ", savedPaymentMethodId=" + savedPaymentMethodId
+                + ", orderId=" + orderId
+                + ", orderName=" + orderName
+                + ", expectedAmount=" + expectedAmount
+                + ", amount=" + amount
+                + ", customerEmail=" + customerEmail
+                + ", customerName=" + customerName
+                + ", chargeImmediately=" + chargeImmediately
+                + ']';
+    }
 }
