@@ -10,15 +10,16 @@
 
 ### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG 독립 영역
 - `config.PgCoreConfig`: `v2BillingKeyCrypto`, `v2SavedPaymentMethodPort` 기본 Bean 등록 (`@ConditionalOnMissingBean` 적용)
-- `domain`: `PgCredentials`(요청별 동적 인증 키), `EbpPaymentMethodType`, `PaymentExecutionMode`, `PaymentIntentCommand`, `PaymentExecutionResult`, `SavedPaymentMethod`, `SavedPaymentMethodPort`, `InMemorySavedPaymentMethodRepository`
+- `domain`: `PgCredentials`(요청별 동적 인증 키), `PaymentMethodType`(PG 독립 결제수단 인터페이스), `PaymentExecutionMode`, `PaymentIntentCommand`, `PaymentExecutionResult`, `SavedPaymentMethod`, `SavedPaymentMethodPort`, `InMemorySavedPaymentMethodRepository`
 - `security`: `BillingKeyCrypto`, `AesGcmBillingKeyCrypto` (AES-256-GCM 암복호화)
 - `exception`: `PgBusinessException`, `PaymentAmountMismatchException`, `PaymentErrorAction`
 - `support.SensitiveDataMasker`: `Authorization` 헤더, `/v1/billing/[MASKED]` 경로, JSON 내 민감 필드 마스킹
 
 ### 2. 토스페이먼츠 공급사 계층 (`com.nebp.pginterface.v2.provider.tosspayments`)
+- `domain`: `TossPaymentMethodType` (`TOSSPAY`, `QUICK_TRANSFER` 및 빌링 지원 여부 정의)
 - `config`: `TossPaymentsProperties` (`nebp.pg.v2.tosspayments` 공통 URL·타임아웃), `TossPaymentsRestClientConfig` (`v2TossPaymentsRestClient` 전용 빌드), `TossPaymentsLoggingInterceptor`
 - `client.TossPaymentsClient` (`v2TossPaymentsClient`): 요청별 `PgCredentials` 기반 Basic 인증 주입 및 `confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`
-- `adapter.TossPaymentsAdapter` (`v2TossPaymentsAdapter`): 요청별 `PgCredentials` 전파, `PAY_NOW` / `REGISTER_METHOD`(Case A/B) / `CHARGE_SAVED` 라우팅, 원장 금액 사전 검증, `5xx`·타임아웃 시 `UNKNOWN`(`PENDING_RECONCILE`) 반환, 에러 코드별 도메인 예외/상태 처리
+- `adapter.TossPaymentsAdapter` (`v2TossPaymentsAdapter`): 단일 책임 협력 클래스(`TossPaymentValidator`, `TossBillingKeyManager`, `TossPaymentResponseMapper`, `TossPaymentErrorTranslator`) 조합 및 실행 모드/멱등 복구 조율
 - `dto` / `exception`: `@JsonIgnoreProperties(ignoreUnknown = true)` DTO 및 `TossApiException`, `TossErrorCode`
 
 ## 사내 프로젝트 적용 방법
@@ -55,7 +56,7 @@ PgCredentials storeCredentials = PgCredentials.ofSecretKey(storeSecretKey);
 
 PaymentExecutionResult result = tossPaymentsAdapter.execute(
         storeCredentials,
-        PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, paymentKey, orderId, expectedAmount, amount)
+        PaymentIntentCommand.payNow(TossPaymentMethodType.TOSSPAY, paymentKey, orderId, expectedAmount, amount)
 );
 ```
 
@@ -67,4 +68,4 @@ PaymentExecutionResult result = tossPaymentsAdapter.execute(
 
 ## 개발 및 리뷰 규칙
 
-- 라이브러리 설계·보안·결제 정합성·Javadoc 문서화 규칙과 PR 11대 체크리스트는 [AGENTS.md](./AGENTS.md)를 참고하세요(`PgArchitectureTest`, `SourceDocumentationTest`, `javadoc` 태스크로 자동 검증 포함).
+- 라이브러리 설계·보안·결제 정합성·Javadoc 문서화·단일 책임/복잡도 규칙과 PR 12대 병합 체크리스트는 [AGENTS.md](./AGENTS.md)를 참고하세요(`PgArchitectureTest`, `SourceDocumentationTest`, `CodeComplexityTest`, `javadoc` 태스크로 자동 검증 포함).
