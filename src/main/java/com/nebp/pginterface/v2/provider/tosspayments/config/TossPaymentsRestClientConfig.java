@@ -17,7 +17,7 @@ import org.springframework.web.client.RestClient;
 public class TossPaymentsRestClientConfig {
 
     @Bean("v2TossPaymentsRestClient")
-    public RestClient v2TossPaymentsRestClient(
+    public RestClient tossPaymentsRestClient(
             TossPaymentsProperties props,
             ObjectProvider<RestClientCustomizer> customizers
     ) {

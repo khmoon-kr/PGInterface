@@ -26,6 +26,7 @@
   - 사내 레거시(`com.nebp.pginterface.tosspayments.*`)와 동일 Spring 컨텍스트에 공존하므로, 모든 `@Configuration`, `@Bean`, `@Component`, `@Service`에는 반드시 **`"v2..."`로 시작하는 명시적 Bean 이름**을 지정한다.
   - 설정 프로퍼티는 `nebp.pg.v2.*` prefix만 사용한다.
   - 영속화·암호화 등 인프라 확장 포트(`BillingKeyCrypto`, `SavedPaymentMethodPort`)는 `@ConditionalOnMissingBean`으로 등록해 호스트 앱의 JPA/KMS Bean으로 즉시 대체할 수 있게 한다.
+- **클래스명 네이밍 원칙**: 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2PgCoreConfig` 금지 → `PgCoreConfig` 사용, `PgArchitectureTest` 자동 검증). 단, 레거시 충돌 방지를 위한 Spring Bean 이름(`"v2..."`)과 설정 prefix(`nebp.pg.v2.*`)는 유지한다.
 
 ---
 
@@ -80,13 +81,13 @@
 
 ## 7. PR / 코드 리뷰 10대 체크리스트
 
-코드 변경 후 아래 항목을 확인하고, 전체 테스트 및 아키텍처 테스트(`V2ArchitectureTest`)를 통과해야 한다.
+코드 변경 후 아래 항목을 확인하고, 전체 테스트 및 아키텍처 테스트(`PgArchitectureTest`)를 통과해야 한다.
 
 1. `src/main`이 `spring-boot-starter-web`이나 `application.yml`, `@SpringBootApplication`을 포함하지 않는가?
-2. `v2.core`가 `v2.provider.*`를 참조하지 않는가? (`V2ArchitectureTest` 자동 검증)
-3. 모든 Spring Bean이 `"v2..."` 명시적 이름과 `nebp.pg.v2.*` 프로퍼티를 사용하는가? (`V2ArchitectureTest` 자동 검증)
-4. `RestTemplate`, `WebClient`, `FeignClient`가 전혀 사용되지 않았는가? (`V2ArchitectureTest` 자동 검증)
-5. 모든 `provider..dto` 클래스가 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`인가? (`V2ArchitectureTest` 자동 검증)
+2. `v2.core`가 `v2.provider.*`를 참조하지 않으며, 클래스명에 `V2`가 포함되지 않는가? (`PgArchitectureTest` 자동 검증)
+3. 모든 Spring Bean이 `"v2..."` 명시적 이름과 `nebp.pg.v2.*` 프로퍼티를 사용하는가? (`PgArchitectureTest` 자동 검증)
+4. `RestTemplate`, `WebClient`, `FeignClient`가 전혀 사용되지 않았는가? (`PgArchitectureTest` 자동 검증)
+5. 모든 `provider..dto` 클래스가 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`인가? (`PgArchitectureTest` 자동 검증)
 6. 외부 HTTP 클라이언트에 양수 `connectTimeout` / `readTimeout`이 명시되었는가?
 7. Path Variable 입력값에 대한 공백·경로 탐색(`..`, `/`, `\`) 검증이 있는가?
 8. PG 호출 전 원장 금액 검증과 PG 응답(및 멱등 조회 응답) 후 금액·상태 재검증이 모두 존재하는가?
@@ -106,7 +107,7 @@
 - **`main` 직접 커밋/푸시 금지**: 모든 기능 추가·수정·리팩터링·문서 작업은 목적별 별도 브랜치(`feat/*`, `fix/*`, `refactor/*`, `chore/*`, `docs/*`)를 생성해 작업한다.
 - **PR 생성 전 변경점(Diff) 필수 리뷰**:
   1. PR을 열기 전 반드시 `git diff origin/main...HEAD`(또는 전체 스테이징 변경점)를 위 **7장 10대 체크리스트**와 대조해 변경점 셀프 리뷰를 수행한다.
-  2. `./gradlew clean build`를 실행해 컴파일, 단위/슬라이스 테스트, `V2ArchitectureTest`가 모두 통과하는지 검증한다.
+  2. `./gradlew clean build`를 실행해 컴파일, 단위/슬라이스 테스트, `PgArchitectureTest`가 모두 통과하는지 검증한다.
   3. 셀프 리뷰에서 발견된 누락·위반 사항은 PR 생성 전에 즉시 수정하고 재검증한다.
 - **PR 생성 및 리뷰 요청**:
   1. 검증이 완료된 작업 브랜치를 원격에 푸시(`git push -u origin <branch>`)한다.
