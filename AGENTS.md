@@ -18,19 +18,18 @@
 
 ## 2. 아키텍처 경계 및 레거시 공존 규칙 (JLBP-2, JLBP-6)
 
-- **패키지 계층 분리**:
-  - `com.nebp.pginterface.v2.core.*`: PG 독립 공통 도메인, 포트, 예외, 암복호화, 마스킹 유틸리티
-  - `com.nebp.pginterface.v2.provider.<pg>.*`: 특정 PG사 전용 설정, HTTP 클라이언트, DTO, 어댑터
-- **의존성 단방향 원칙**: `v2.core`는 절대로 `v2.provider.*`를 import하거나 특정 PG DTO를 Public 반환 타입에 노출하지 않는다(`PaymentExecutionResult.rawResponseAs(Class<T>)`, `PaymentMethodType` 인터페이스 패턴 사용).
-- **결제수단 확장 구조**: `v2.core.domain.PaymentMethodType` 인터페이스로 코어를 PG로부터 분리하고, 각 공급사(`v2.provider.<pg>.domain`)가 자체 결제수단 열거형(예: `TossPaymentsMethodType`)을 구현한다.
+- **패키지 계층 분리 및 순수 SDK 경계**:
+  - `com.nebp.pginterface.v2.core.*`: PG 독립 공통 동적 인증 모델(`PgCredentials`), API·전송 예외(`PgApiException`, `PgTransportException`), 민감정보 마스킹 유틸리티(`SensitiveDataMasker`)
+  - `com.nebp.pginterface.v2.provider.<pg>.*`: 특정 PG사 전용 설정, 1:1 REST API 클라이언트(`*Client`), 요청·응답 DTO, PG별 API·전송 예외
+  - **책임 경계**: `PGInterface`에는 비즈니스 로직(원장 금액 대조, 결제수단 DB 영속화 및 빌링키 암복호화, 복합 결제 시나리오 조율, 멱등 재시도 판단)을 두지 않으며, 이는 상위 애플리케이션(페이먼트·배치·어드민)에서 담당한다. `PGInterface`는 PG API 호출, DTO 직렬화/역직렬화, 민감정보 마스킹 로깅, 예외 변환에만 집중한다.
+- **의존성 단방향 원칙**: `v2.core`는 절대로 `v2.provider.*`를 import하거나 특정 PG DTO를 Public 반환 타입에 노출하지 않는다.
 - **레거시 공존 (`v2*` 네임스페이스 격리)**:
   - 사내 레거시(`com.nebp.pginterface.tosspayments.*`)와 동일 Spring 컨텍스트에 공존하므로, 모든 `@Configuration`, `@Bean`, `@Component`, `@Service`에는 반드시 **`"v2..."`로 시작하는 명시적 Bean 이름**을 지정한다.
   - 설정 프로퍼티는 `nebp.pg.v2.*` prefix만 사용한다.
-  - 영속화·암호화 등 인프라 확장 포트(`BillingKeyCrypto`, `SavedPaymentMethodPort`)는 `@ConditionalOnMissingBean`으로 등록해 호스트 앱의 JPA/KMS Bean으로 즉시 대체할 수 있게 한다.
 - **클래스명 네이밍 원칙**:
-  - 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2PgCoreConfig` 금지 → `PgCoreConfig` 사용, `PgArchitectureTest` 자동 검증). 단, 레거시 충돌 방지를 위한 Spring Bean 이름(`"v2..."`)과 설정 prefix(`nebp.pg.v2.*`)는 유지한다.
+  - 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2TossPaymentsClient` 금지 → `TossPaymentsClient` 사용, `PgArchitectureTest` 자동 검증). 단, 레거시 충돌 방지를 위한 Spring Bean 이름(`"v2..."`)과 설정 prefix(`nebp.pg.v2.*`)는 유지한다.
   - `v2.provider.tosspayments.*` 패키지의 모든 최상위 타입은 약칭 `Toss`가 아닌 **`TossPayments` 접두사로 통일**해 PG사 **TossPayments(토스페이먼츠)** 와 간편결제 수단 **TossPay(토스페이, `TOSSPAY`)** 를 명확히 구분한다(`PgArchitectureTest` 자동 검증).
-- **단일 책임 원칙(SRP) 및 복잡도 제한**: 하나의 클래스나 메서드가 여러 책임(오케스트레이션, 입력 검증, 영속화, 응답 매핑, 예외 번역 등)을 동시에 갖지 않도록 협력 클래스·메서드로 분리한다. 프로덕션 소스는 파일당 최대 320줄, 클래스당 메서드·생성자 최대 12개, 메서드 본문 최대 45줄, McCabe 순환 복잡도(Cyclomatic Complexity) 최대 10 이하를 유지한다(`CodeComplexityTest` 자동 검증).
+- **단일 책임 원칙(SRP) 및 복잡도 제한**: 하나의 클래스나 메서드가 여러 책임을 동시에 갖지 않도록 협력 클래스·메서드로 분리한다. 프로덕션 소스는 파일당 최대 320줄, 클래스당 메서드·생성자 최대 12개, 메서드 본문 최대 45줄, McCabe 순환 복잡도(Cyclomatic Complexity) 최대 10 이하를 유지한다(`CodeComplexityTest` 자동 검증).
 
 ---
 
@@ -60,18 +59,15 @@
 
 ---
 
-## 5. 결제 정합성·멱등성·장애 복구 규칙 (Stripe / PG 표준)
+## 5. HTTP 멱등성·오류·전송 장애 전달 규칙 (PG SDK 표준)
 
-- **이중 금액·상태 검증**:
-  1. **호출 전**: 원장 기대 금액(`expectedAmount`)과 요청 금액(`amount`)이 양수이며 정확히 일치하지 않으면 PG 호출 없이 즉시 `PaymentAmountMismatchException`을 발생시킨다.
-  2. **호출 및 멱등 조회 후**: 응답 `totalAmount`와 `expectedAmount` 불일치 시 `PaymentAmountMismatchException`을 발생시키고, `status`가 `DONE`인지 확인한다(`ABORTED`/`EXPIRED` 등 종결 실패 상태는 즉시 승인 처리 금지).
-- **멱등성 보장**:
-  - 상태 변경 POST API(`confirm`, `billing/{billingKey}`, `cancel`)는 `Idempotency-Key` 헤더를 전달한다.
-  - `ALREADY_PROCESSED_PAYMENT` 수신 시 동일 요청의 `PgCredentials`로 `GET /v1/payments/orders/{orderId}`를 호출해 실제 거래를 조회하고 금액·상태 검증 후 멱등 처리한다.
-- **미확정 상태(Timeout / `5xx`) 안전성**:
-  - `confirm`, `chargeBilling`, `cancel` 중 `ResourceAccessException` 또는 HTTP `5xx` 발생 시 **절대 실패로 확정하지 않고** `PaymentResultStatus.UNKNOWN` / `ReconcileState.PENDING_RECONCILE`을 반환해 대사(`reconcileByOrderId`) 대상으로 넘긴다.
-- **4xx 비즈니스 예외 매핑**:
-  - `INVALID_BILLING_KEY`, `DELETED_BILLING_KEY` 발생 시 해당 `SavedPaymentMethod` 상태를 `INACTIVE`로 전환한 뒤 재시도 불가(`retryable = false`) 예외를 발생시킨다.
+- **멱등성 헤더 지원**:
+  - 상태 변경 POST API(`confirm`, `chargeBilling`, `cancel`)는 호출자가 전달한 `idempotencyKey`가 존재할 때 `Idempotency-Key` HTTP 헤더를 전송한다.
+- **PG HTTP 오류 응답 보존 (`PgApiException`)**:
+  - `4xx` / `5xx` HTTP 오류 응답 본문(`code`, `message`)을 파싱(실패 시 자유 텍스트 마스킹)해 `TossPaymentsApiException`(`PgApiException` 하위)으로 전달한다.
+  - 상위 애플리케이션이 `is4xxClientError()`, `is5xxServerError()`, `matches(TossPaymentsErrorCode)`를 통해 비즈니스 예외 변환, 멱등 조회(`GET /v1/payments/orders/{orderId}`), 수단 비활성화 또는 대사 대상 적재를 직접 결정한다.
+- **전송 장애 마스킹 (`PgTransportException`)**:
+  - 타임아웃·네트워크 I/O 장애(`RestClientException`) 발생 시 민감경로·토큰을 마스킹한 `TossPaymentsTransportException`(`PgTransportException` 하위)을 던져 상위 애플리케이션이 미확정(`UNKNOWN`) 대사 대상으로 안전하게 분기할 수 있게 한다.
 
 ---
 
@@ -79,10 +75,9 @@
 
 - **4대 누출 경로 완전 차단**:
   1. HTTP 헤더: `Authorization` 헤더는 `Basic [MASKED]`로만 로깅한다.
-  2. URI 경로: `/v1/billing/{billingKey}` 로깅 및 예외 메시지 기록 시 `/v1/billing/[MASKED]`로 마스킹한다(`/v1/billing/authorizations/...` 제외).
-  3. JSON 본문 및 자유 텍스트: `billingKey`, `secretKey`, `clientKey`, `authKey` 필드는 로그 및 `SensitiveDataMasker.maskFreeText(...)`(예: `ResourceAccessException.getMessage()` → `unresolvedReason`)에서 반드시 치환한다.
-  4. `toString()` 차단: `secretKey`, `clientKey`, `encryptionKey`, `billingKey`, `encryptedBillingKey`, `authKey`를 보유한 모든 `record`/도메인 모델(`PgCredentials` 포함)은 `toString()`을 오버라이드해 `[MASKED]`로 출력한다.
-- **저장 시 암호화**: 평문 `billingKey`는 저장소(`SavedPaymentMethodPort`)에 전달하기 전에 반드시 `BillingKeyCrypto`로 암호화한다.
+  2. URI 경로: `/v1/billing/{billingKey}` 로깅 및 전송 예외 메시지 기록 시 `/v1/billing/[MASKED]`로 마스킹한다(`/v1/billing/authorizations/...` 제외).
+  3. JSON 본문 및 자유 텍스트: `billingKey`, `secretKey`, `clientKey`, `authKey` 필드는 로그 및 `SensitiveDataMasker.maskFreeText(...)`(예: `TossPaymentsTransportException.getMessage()`, 비정형 오류 응답)에서 반드시 치환하며, 원인 예외(`getCause()`) 역시 민감 텍스트가 포함된 경우 첨부하지 않는다.
+  4. `toString()` 차단: `secretKey`, `clientKey`, `billingKey`, `authKey`를 보유한 모든 `record`(`PgCredentials`, `TossPaymentsBillingIssueRequest`, `TossPaymentsBillingIssueResponse`)는 `toString()`을 오버라이드해 `[MASKED]`로 출력한다.
 
 ---
 
@@ -116,9 +111,9 @@
 5. 모든 `provider..dto` 클래스가 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`인가? (`PgArchitectureTest` 자동 검증)
 6. 외부 HTTP 클라이언트에 양수 `connectTimeout` / `readTimeout`이 명시되었으며, 스토어별 인증 키가 설정 파일에 고정되지 않고 요청마다 `PgCredentials`로 동적 전달되는가?
 7. Path Variable 입력값에 대한 공백·경로 탐색(`..`, `/`, `\`) 검증이 있는가?
-8. PG 호출 전 원장 금액 검증과 PG 응답(및 멱등 조회 응답) 후 금액·상태 재검증이 모두 존재하는가?
-9. Timeout / `5xx` 시 실패 확정이 아닌 `UNKNOWN`(`PENDING_RECONCILE`)으로 안전하게 반환되는가?
-10. 헤더, URI 경로, JSON 바디, 예외 메시지(`unresolvedReason`), `toString()`(`PgCredentials` 포함), 저장소 어디에도 평문 비밀값이 남지 않는가?
+8. 상태 변경 API(`confirm`, `chargeBilling`, `cancel`)가 `Idempotency-Key` 헤더를 지원하며 비즈니스 로직 없이 순수 1:1 요청·응답 DTO 계약을 지키는가?
+9. HTTP 오류(`4xx`/`5xx`)가 `PgApiException`(`TossPaymentsApiException`)으로, Timeout/네트워크 장애가 마스킹된 `PgTransportException`(`TossPaymentsTransportException`)으로 변환되어 상위 애플리케이션이 안전하게 분기할 수 있는가?
+10. 헤더, URI 경로, JSON 바디, 예외 메시지·원인 예외, `toString()`(`PgCredentials` 포함) 어디에도 평문 비밀값이 남지 않는가?
 11. 모든 패키지의 `package-info.java`, 모든 파일(클래스·인터페이스·`record`·`enum`)의 책임 주석, 모든 메서드·생성자의 동작 주석이 누락 및 doclint 오류 없이 작성되었는가? (`SourceDocumentationTest`, `./gradlew javadoc` 자동 검증)
 12. 하나의 클래스나 메서드가 과도한 복잡도를 가지거나 여러 책임(SRP 위반)을 동시에 가지고 있지 않은가? (`CodeComplexityTest` 자동 검증 및 단일 책임 분리 리뷰)
 
