@@ -39,6 +39,9 @@ import org.springframework.web.client.RestClientException;
  * 거래 조회를 수행하며, {@link PathSegmentValidator} 경로 변수 검증, {@code Idempotency-Key} 헤더 부여,
  * HTTP 오류의 {@link TossPaymentsApiException} 변환 및 전송 장애의 마스킹된
  * {@link TossPaymentsTransportException} 변환을 처리합니다.
+ *
+ * @see <a href="https://docs.tosspayments.com/reference">토스페이먼츠 개발자센터 - 코어 API 레퍼런스</a>
+ * @see <a href="https://docs.tosspayments.com/reference/using-api/authorization">토스페이먼츠 개발자센터 - 인증 및 기타 헤더 설정</a>
  */
 @Component("v2TossPaymentsClient")
 public class TossPaymentsClient {
@@ -70,6 +73,7 @@ public class TossPaymentsClient {
      * @param request 결제 승인 요청 DTO
      * @param idempotencyKey 멱등성 보장을 위한 {@code Idempotency-Key} 헤더 값(선택)
      * @return 승인 결과 {@link TossPaymentsPaymentResponse}
+     * @see <a href="https://docs.tosspayments.com/reference#%EA%B2%B0%EC%A0%9C-%EC%8A%B9%EC%9D%B8">토스페이먼츠 API 문서 - 결제 승인 (POST /v1/payments/confirm)</a>
      */
     public TossPaymentsPaymentResponse confirm(
             BasicAuth auth,
@@ -94,6 +98,7 @@ public class TossPaymentsClient {
      * @param auth 스토어별 토스페이먼츠 HTTP Basic 인증 정보
      * @param request 빌링키 발급 요청 DTO
      * @return 발급된 빌링키 및 결제수단 상세 {@link TossPaymentsBillingIssueResponse}
+     * @see <a href="https://docs.tosspayments.com/reference#%EC%9D%B8%EC%A6%9D-%EC%A0%95%EB%B3%B4authkey%EB%A1%9C-%EB%B9%8C%EB%A7%81%ED%82%A4-%EB%B0%9C%EA%B8%89">토스페이먼츠 API 문서 - 인증 정보(authKey)로 빌링키 발급 (POST /v1/billing/authorizations/issue)</a>
      */
     public TossPaymentsBillingIssueResponse issueBillingKey(
             BasicAuth auth,
@@ -117,6 +122,7 @@ public class TossPaymentsClient {
      * @param request 빌링 결제 요청 DTO
      * @param idempotencyKey 멱등성 보장을 위한 {@code Idempotency-Key} 헤더 값(선택)
      * @return 결제 승인 결과 {@link TossPaymentsPaymentResponse}
+     * @see <a href="https://docs.tosspayments.com/reference#%EC%9E%90%EB%8F%99%EA%B2%B0%EC%A0%9C-%EC%8A%B9%EC%9D%B8">토스페이먼츠 API 문서 - 자동결제 승인 (POST /v1/billing/{billingKey})</a>
      */
     public TossPaymentsPaymentResponse chargeBilling(
             BasicAuth auth,
@@ -145,6 +151,7 @@ public class TossPaymentsClient {
      * @param request 취소 사유 및 금액을 담은 {@link TossPaymentsCancelRequest}
      * @param idempotencyKey 멱등성 보장을 위한 {@code Idempotency-Key} 헤더 값(선택)
      * @return 취소 반영 결과 {@link TossPaymentsPaymentResponse}
+     * @see <a href="https://docs.tosspayments.com/reference#%EA%B2%B0%EC%A0%9C-%EC%B7%A8%EC%86%8C">토스페이먼츠 API 문서 - 결제 취소 (POST /v1/payments/{paymentKey}/cancel)</a>
      */
     public TossPaymentsPaymentResponse cancel(
             BasicAuth auth,
@@ -171,6 +178,7 @@ public class TossPaymentsClient {
      * @param auth 스토어별 토스페이먼츠 HTTP Basic 인증 정보
      * @param orderId 조회할 주문 번호(호출 전 경로 세그먼트 안전성 검증 수행)
      * @return 조회된 거래 상태 {@link TossPaymentsPaymentResponse}
+     * @see <a href="https://docs.tosspayments.com/reference#orderid%EB%A1%9C-%EA%B2%B0%EC%A0%9C-%EC%A1%B0%ED%9A%8C">토스페이먼츠 API 문서 - orderId로 결제 조회 (GET /v1/payments/orders/{orderId})</a>
      */
     public TossPaymentsPaymentResponse getPaymentByOrderId(BasicAuth auth, String orderId) {
         RestClient authenticatedClient = RestClientFactory.withBasicAuth(restClient, auth);
