@@ -7,7 +7,7 @@ package com.nebp.pginterface.v2.core.domain;
  * 기등록 결제수단 과금({@code CHARGE_SAVED}) 요청에 필요한 매개변수를 통합 보유하며,
  * {@link #toString()} 출력 시 민감 토큰 {@code authKey}는 마스킹됩니다.
  *
- * @param methodType EBP 결제수단 유형
+ * @param methodType PG 독립 결제수단 유형({@link PaymentMethodType})
  * @param mode 실행 모드
  * @param paymentKey 일반결제 승인용 PG 결제 키
  * @param authKey 빌링키 발급용 1회성 인증 키
@@ -22,7 +22,7 @@ package com.nebp.pginterface.v2.core.domain;
  * @param chargeImmediately {@code REGISTER_METHOD} 모드에서 수단 등록 직후 즉시 결제 수행 여부
  */
 public record PaymentIntentCommand(
-        EbpPaymentMethodType methodType,
+        PaymentMethodType methodType,
         PaymentExecutionMode mode,
         String paymentKey,
         String authKey,
@@ -48,7 +48,7 @@ public record PaymentIntentCommand(
      * @return {@code PAY_NOW} 모드의 {@link PaymentIntentCommand}
      */
     public static PaymentIntentCommand payNow(
-            EbpPaymentMethodType methodType,
+            PaymentMethodType methodType,
             String paymentKey,
             String orderId,
             long expectedAmount,
@@ -80,7 +80,7 @@ public record PaymentIntentCommand(
      * @return 등록 전용 {@code REGISTER_METHOD} 모드의 {@link PaymentIntentCommand}
      */
     public static PaymentIntentCommand registerMethodOnly(
-            EbpPaymentMethodType methodType,
+            PaymentMethodType methodType,
             String authKey,
             String customerKey
     ) {
@@ -116,7 +116,7 @@ public record PaymentIntentCommand(
      * @return 등록 후 즉시결제를 수행하는 {@code REGISTER_METHOD} 커맨드
      */
     public static PaymentIntentCommand registerMethodAndCharge(
-            EbpPaymentMethodType methodType,
+            PaymentMethodType methodType,
             String authKey,
             String customerKey,
             String orderId,
@@ -158,7 +158,7 @@ public record PaymentIntentCommand(
      * @return {@code CHARGE_SAVED} 모드의 {@link PaymentIntentCommand}
      */
     public static PaymentIntentCommand chargeSaved(
-            EbpPaymentMethodType methodType,
+            PaymentMethodType methodType,
             String savedPaymentMethodId,
             String customerKey,
             String orderId,

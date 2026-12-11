@@ -21,12 +21,14 @@
 - **패키지 계층 분리**:
   - `com.nebp.pginterface.v2.core.*`: PG 독립 공통 도메인, 포트, 예외, 암복호화, 마스킹 유틸리티
   - `com.nebp.pginterface.v2.provider.<pg>.*`: 특정 PG사 전용 설정, HTTP 클라이언트, DTO, 어댑터
-- **의존성 단방향 원칙**: `v2.core`는 절대로 `v2.provider.*`를 import하거나 특정 PG DTO를 Public 반환 타입에 노출하지 않는다(`PaymentExecutionResult.rawResponseAs(Class<T>)` 패턴 사용).
+- **의존성 단방향 원칙**: `v2.core`는 절대로 `v2.provider.*`를 import하거나 특정 PG DTO를 Public 반환 타입에 노출하지 않는다(`PaymentExecutionResult.rawResponseAs(Class<T>)`, `PaymentMethodType` 인터페이스 패턴 사용).
+- **결제수단 확장 구조**: `v2.core.domain.PaymentMethodType` 인터페이스로 코어를 PG로부터 분리하고, 각 공급사(`v2.provider.<pg>.domain`)가 자체 결제수단 열거형(예: `TossPaymentMethodType`)을 구현한다.
 - **레거시 공존 (`v2*` 네임스페이스 격리)**:
   - 사내 레거시(`com.nebp.pginterface.tosspayments.*`)와 동일 Spring 컨텍스트에 공존하므로, 모든 `@Configuration`, `@Bean`, `@Component`, `@Service`에는 반드시 **`"v2..."`로 시작하는 명시적 Bean 이름**을 지정한다.
   - 설정 프로퍼티는 `nebp.pg.v2.*` prefix만 사용한다.
   - 영속화·암호화 등 인프라 확장 포트(`BillingKeyCrypto`, `SavedPaymentMethodPort`)는 `@ConditionalOnMissingBean`으로 등록해 호스트 앱의 JPA/KMS Bean으로 즉시 대체할 수 있게 한다.
 - **클래스명 네이밍 원칙**: 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2PgCoreConfig` 금지 → `PgCoreConfig` 사용, `PgArchitectureTest` 자동 검증). 단, 레거시 충돌 방지를 위한 Spring Bean 이름(`"v2..."`)과 설정 prefix(`nebp.pg.v2.*`)는 유지한다.
+- **단일 책임 원칙(SRP) 및 복잡도 제한**: 하나의 클래스나 메서드가 여러 책임(오케스트레이션, 입력 검증, 영속화, 응답 매핑, 예외 번역 등)을 동시에 갖지 않도록 협력 클래스·메서드로 분리한다. 프로덕션 소스는 파일당 최대 320줄, 클래스당 메서드·생성자 최대 12개, 메서드 본문 최대 45줄, McCabe 순환 복잡도(Cyclomatic Complexity) 최대 10 이하를 유지한다(`CodeComplexityTest` 자동 검증).
 
 ---
 
@@ -101,9 +103,9 @@
 
 ---
 
-## 8. PR / 코드 리뷰 11대 체크리스트
+## 8. PR / 병합 리뷰 12대 체크리스트
 
-코드 변경 후 아래 항목을 확인하고, 전체 테스트·문서화 검증·아키텍처 테스트(`PgArchitectureTest`, `SourceDocumentationTest`, `javadoc`)를 통과해야 한다.
+코드 변경 및 병합 전 아래 항목을 확인하고, 전체 테스트·문서화·복잡도·아키텍처 검증(`PgArchitectureTest`, `SourceDocumentationTest`, `CodeComplexityTest`, `javadoc`)을 통과해야 한다.
 
 1. `src/main`이 `spring-boot-starter-web`이나 `application.yml`, `@SpringBootApplication`을 포함하지 않는가?
 2. `v2.core`가 `v2.provider.*`를 참조하지 않으며, 클래스명에 `V2`가 포함되지 않는가? (`PgArchitectureTest` 자동 검증)
@@ -116,6 +118,7 @@
 9. Timeout / `5xx` 시 실패 확정이 아닌 `UNKNOWN`(`PENDING_RECONCILE`)으로 안전하게 반환되는가?
 10. 헤더, URI 경로, JSON 바디, 예외 메시지(`unresolvedReason`), `toString()`(`PgCredentials` 포함), 저장소 어디에도 평문 비밀값이 남지 않는가?
 11. 모든 패키지의 `package-info.java`, 모든 파일(클래스·인터페이스·`record`·`enum`)의 책임 주석, 모든 메서드·생성자의 동작 주석이 누락 및 doclint 오류 없이 작성되었는가? (`SourceDocumentationTest`, `./gradlew javadoc` 자동 검증)
+12. 하나의 클래스나 메서드가 과도한 복잡도를 가지거나 여러 책임(SRP 위반)을 동시에 가지고 있지 않은가? (`CodeComplexityTest` 자동 검증 및 단일 책임 분리 리뷰)
 
 ### 필수 검증 명령
 
@@ -129,11 +132,11 @@
 
 - **`main` 직접 커밋/푸시 금지**: 모든 기능 추가·수정·리팩터링·문서 작업은 목적별 별도 브랜치(`feat/*`, `fix/*`, `refactor/*`, `chore/*`, `docs/*`)를 생성해 작업한다.
 - **PR 생성 전 변경점(Diff) 필수 리뷰**:
-  1. PR을 열기 전 반드시 `git diff origin/main...HEAD`(또는 전체 스테이징 변경점)를 위 **8장 11대 체크리스트**와 대조해 변경점 셀프 리뷰를 수행한다.
-  2. 특히 **패키지별 `package-info.java` 설명, 파일(클래스) 책임 주석, 메서드·생성자 주석**이 변경·추가된 코드에 모두 정확히 반영되었는지 확인한다.
-  3. `./gradlew clean build`를 실행해 컴파일, 단위/슬라이스 테스트, `PgArchitectureTest`, `SourceDocumentationTest`, `javadoc` 검증이 모두 통과하는지 확인한다.
+  1. PR을 열기 전 반드시 `git diff origin/main...HEAD`(또는 전체 스테이징 변경점)를 위 **8장 12대 병합 체크리스트**와 대조해 변경점 셀프 리뷰를 수행한다.
+  2. 특히 **패키지별 `package-info.java` 설명, 파일(클래스) 책임 주석, 메서드·생성자 주석** 및 **단일 책임·복잡도 분리 여부**가 변경·추가된 코드에 모두 정확히 반영되었는지 확인한다.
+  3. `./gradlew clean build`를 실행해 컴파일, 단위/슬라이스 테스트, `PgArchitectureTest`, `SourceDocumentationTest`, `CodeComplexityTest`, `javadoc` 검증이 모두 통과하는지 확인한다.
   4. 셀프 리뷰에서 발견된 누락·위반 사항은 PR 생성 전에 즉시 수정하고 재검증한다.
 - **PR 생성 및 리뷰 요청**:
   1. 검증이 완료된 작업 브랜치를 원격에 푸시(`git push -u origin <branch>`)한다.
-  2. `gh pr create --base main --head <branch>`로 PR을 생성하며, PR 본문에 **변경 요약**, **PR 전 변경점 리뷰 결과(11대 체크리스트 점검표)**, **테스트/문서화/빌드 검증 결과**를 포함해 리뷰를 요청한다.
+  2. `gh pr create --base main --head <branch>`로 PR을 생성하며, PR 본문에 **변경 요약**, **PR 전 변경점 리뷰 결과(12대 병합 체크리스트 점검표)**, **테스트/문서화/복잡도/빌드 검증 결과**를 포함해 리뷰를 요청한다.
 

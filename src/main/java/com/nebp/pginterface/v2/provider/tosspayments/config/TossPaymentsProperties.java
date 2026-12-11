@@ -36,28 +36,40 @@ public record TossPaymentsProperties(
      * {@code connectTimeout}/{@code readTimeout}의 양수 여부를 검증합니다.
      */
     public TossPaymentsProperties {
-        if (baseUrl == null || baseUrl.isBlank()) {
-            baseUrl = DEFAULT_BASE_URL;
-        }
-        URI parsed = URI.create(baseUrl);
-        String scheme = parsed.getScheme();
-        if (scheme == null || (!"http".equals(scheme.toLowerCase(Locale.ROOT))
-                && !"https".equals(scheme.toLowerCase(Locale.ROOT)))) {
-            throw new IllegalArgumentException("toss payments baseUrl must use http or https scheme: " + baseUrl);
-        }
+        baseUrl = validateBaseUrl(baseUrl);
+        connectTimeout = validatePositiveDuration(connectTimeout, DEFAULT_CONNECT_TIMEOUT, "connectTimeout");
+        readTimeout = validatePositiveDuration(readTimeout, DEFAULT_READ_TIMEOUT, "readTimeout");
+    }
 
-        if (connectTimeout == null) {
-            connectTimeout = DEFAULT_CONNECT_TIMEOUT;
+    /**
+     * 기본 URL이 비어 있으면 운영 기본 URL을 반환하고 {@code http}/{@code https} 스킴을 검증합니다.
+     *
+     * @param rawBaseUrl 입력된 기본 URL
+     * @return 검증된 기본 URL 문자열
+     */
+    private static String validateBaseUrl(String rawBaseUrl) {
+        String candidate = (rawBaseUrl == null || rawBaseUrl.isBlank()) ? DEFAULT_BASE_URL : rawBaseUrl;
+        String scheme = URI.create(candidate).getScheme();
+        String lower = scheme != null ? scheme.toLowerCase(Locale.ROOT) : "";
+        if (!"http".equals(lower) && !"https".equals(lower)) {
+            throw new IllegalArgumentException("toss payments baseUrl must use http or https scheme: " + candidate);
         }
-        if (connectTimeout.isZero() || connectTimeout.isNegative()) {
-            throw new IllegalArgumentException("connectTimeout must be positive: " + connectTimeout);
-        }
+        return candidate;
+    }
 
-        if (readTimeout == null) {
-            readTimeout = DEFAULT_READ_TIMEOUT;
+    /**
+     * 타임아웃 설정이 {@code null}이면 기본값을 반환하고, 양수({@code > 0})인지 검증합니다.
+     *
+     * @param value 입력된 {@link Duration}
+     * @param defaultValue {@code null}일 때 사용할 기본값
+     * @param fieldName 예외 메시지에 표기할 필드명
+     * @return 검증된 양수 {@link Duration}
+     */
+    private static Duration validatePositiveDuration(Duration value, Duration defaultValue, String fieldName) {
+        Duration candidate = (value != null) ? value : defaultValue;
+        if (candidate.isZero() || candidate.isNegative()) {
+            throw new IllegalArgumentException(fieldName + " must be positive: " + candidate);
         }
-        if (readTimeout.isZero() || readTimeout.isNegative()) {
-            throw new IllegalArgumentException("readTimeout must be positive: " + readTimeout);
-        }
+        return candidate;
     }
 }

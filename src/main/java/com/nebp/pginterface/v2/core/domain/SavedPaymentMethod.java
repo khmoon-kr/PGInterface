@@ -10,7 +10,7 @@ import java.time.OffsetDateTime;
  *
  * @param id 내부 저장 결제수단 식별자
  * @param customerKey 가맹점 고객 식별자
- * @param methodType EBP 결제수단 유형
+ * @param methodType PG 독립 결제수단 유형({@link PaymentMethodType})
  * @param encryptedBillingKey AES-GCM 등으로 암호화된 빌링키 문자열
  * @param bankCode 카드사·은행·간편결제 기관 코드
  * @param status 결제수단 활성/비활성 상태
@@ -19,7 +19,7 @@ import java.time.OffsetDateTime;
 public record SavedPaymentMethod(
         String id,
         String customerKey,
-        EbpPaymentMethodType methodType,
+        PaymentMethodType methodType,
         String encryptedBillingKey,
         String bankCode,
         SavedPaymentMethodStatus status,

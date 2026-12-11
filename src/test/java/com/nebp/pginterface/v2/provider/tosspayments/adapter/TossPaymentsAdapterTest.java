@@ -8,10 +8,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.nebp.pginterface.v2.core.domain.EbpPaymentMethodType;
 import com.nebp.pginterface.v2.core.domain.InMemorySavedPaymentMethodRepository;
 import com.nebp.pginterface.v2.core.domain.PaymentExecutionResult;
 import com.nebp.pginterface.v2.core.domain.PaymentIntentCommand;
+import com.nebp.pginterface.v2.core.domain.PaymentMethodType;
 import com.nebp.pginterface.v2.core.domain.PaymentResultStatus;
 import com.nebp.pginterface.v2.core.domain.PgCredentials;
 import com.nebp.pginterface.v2.core.domain.ReconcileState;
@@ -23,6 +23,7 @@ import com.nebp.pginterface.v2.core.exception.PgBusinessException;
 import com.nebp.pginterface.v2.core.security.AesGcmBillingKeyCrypto;
 import com.nebp.pginterface.v2.core.security.BillingKeyCrypto;
 import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsClient;
+import com.nebp.pginterface.v2.provider.tosspayments.domain.TossPaymentMethodType;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingChargeRequest;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueRequest;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueResponse;
@@ -86,7 +87,7 @@ class TossPaymentsAdapterTest {
 
         PaymentExecutionResult tossPayResult = adapter.execute(
                 STORE_A_CREDENTIALS,
-                PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_tosspay", "ORD-1", 15000L, 15000L)
+                PaymentIntentCommand.payNow(TossPaymentMethodType.TOSSPAY, "pk_tosspay", "ORD-1", 15000L, 15000L)
         );
         assertThat(tossPayResult.status()).isEqualTo(PaymentResultStatus.APPROVED);
         assertThat(tossPayResult.reconcileState()).isEqualTo(ReconcileState.CONFIRMED);
@@ -104,7 +105,7 @@ class TossPaymentsAdapterTest {
 
         PaymentExecutionResult quickResult = adapter.execute(
                 STORE_A_CREDENTIALS,
-                PaymentIntentCommand.payNow(EbpPaymentMethodType.QUICK_TRANSFER, "pk_quick", "ORD-2", 20000L, 20000L)
+                PaymentIntentCommand.payNow(TossPaymentMethodType.QUICK_TRANSFER, "pk_quick", "ORD-2", 20000L, 20000L)
         );
         assertThat(quickResult.status()).isEqualTo(PaymentResultStatus.APPROVED);
         assertThat(quickResult.rawResponseAs(TossPaymentResponse.class))
@@ -120,7 +121,7 @@ class TossPaymentsAdapterTest {
     @Test
     void amountMismatchThrowsBeforeCallingClient() {
         PaymentIntentCommand tamperedIntent = PaymentIntentCommand.payNow(
-                EbpPaymentMethodType.TOSSPAY, "pk_1", "ORD-MISMATCH", 15000L, 1000L
+                TossPaymentMethodType.TOSSPAY, "pk_1", "ORD-MISMATCH", 15000L, 1000L
         );
 
         assertThatThrownBy(() -> adapter.execute(STORE_A_CREDENTIALS, tamperedIntent))
@@ -154,7 +155,7 @@ class TossPaymentsAdapterTest {
 
         PaymentExecutionResult result = adapter.execute(
                 STORE_A_CREDENTIALS,
-                PaymentIntentCommand.registerMethodOnly(EbpPaymentMethodType.QUICK_TRANSFER, "auth_1", "CUST-100")
+                PaymentIntentCommand.registerMethodOnly(TossPaymentMethodType.QUICK_TRANSFER, "auth_1", "CUST-100")
         );
 
         assertThat(result.status()).isEqualTo(PaymentResultStatus.METHOD_REGISTERED);
@@ -199,7 +200,7 @@ class TossPaymentsAdapterTest {
         PaymentExecutionResult result = adapter.execute(
                 STORE_A_CREDENTIALS,
                 PaymentIntentCommand.registerMethodAndCharge(
-                        EbpPaymentMethodType.QUICK_TRANSFER,
+                        TossPaymentMethodType.QUICK_TRANSFER,
                         "auth_b",
                         "CUST-200",
                         "ORD-CASE-B",
@@ -228,7 +229,7 @@ class TossPaymentsAdapterTest {
         SavedPaymentMethod stored = repository.save(new SavedPaymentMethod(
                 "pm_001",
                 "CUST-300",
-                EbpPaymentMethodType.QUICK_TRANSFER,
+                TossPaymentMethodType.QUICK_TRANSFER,
                 encrypted,
                 "20",
                 SavedPaymentMethodStatus.ACTIVE,
@@ -248,7 +249,7 @@ class TossPaymentsAdapterTest {
         PaymentExecutionResult result = adapter.execute(
                 STORE_A_CREDENTIALS,
                 PaymentIntentCommand.chargeSaved(
-                        EbpPaymentMethodType.QUICK_TRANSFER,
+                        TossPaymentMethodType.QUICK_TRANSFER,
                         stored.id(),
                         "CUST-300",
                         "ORD-SAVED-1",
@@ -276,7 +277,7 @@ class TossPaymentsAdapterTest {
 
         PaymentExecutionResult timeoutResult = adapter.execute(
                 STORE_A_CREDENTIALS,
-                PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_to", "ORD-TIMEOUT", 15000L, 15000L)
+                PaymentIntentCommand.payNow(TossPaymentMethodType.TOSSPAY, "pk_to", "ORD-TIMEOUT", 15000L, 15000L)
         );
         assertThat(timeoutResult.status()).isEqualTo(PaymentResultStatus.UNKNOWN);
         assertThat(timeoutResult.reconcileState()).isEqualTo(ReconcileState.PENDING_RECONCILE);
@@ -286,7 +287,7 @@ class TossPaymentsAdapterTest {
 
         PaymentExecutionResult serverErrResult = adapter.execute(
                 STORE_A_CREDENTIALS,
-                PaymentIntentCommand.payNow(EbpPaymentMethodType.QUICK_TRANSFER, "pk_5xx", "ORD-5XX", 15000L, 15000L)
+                PaymentIntentCommand.payNow(TossPaymentMethodType.QUICK_TRANSFER, "pk_5xx", "ORD-5XX", 15000L, 15000L)
         );
         assertThat(serverErrResult.status()).isEqualTo(PaymentResultStatus.UNKNOWN);
         assertThat(serverErrResult.reconcileState()).isEqualTo(ReconcileState.PENDING_RECONCILE);
@@ -324,7 +325,7 @@ class TossPaymentsAdapterTest {
 
         PaymentExecutionResult result = adapter.execute(
                 STORE_A_CREDENTIALS,
-                PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_dup", "ORD-DUP", 15000L, 15000L)
+                PaymentIntentCommand.payNow(TossPaymentMethodType.TOSSPAY, "pk_dup", "ORD-DUP", 15000L, 15000L)
         );
 
         assertThat(result.status()).isEqualTo(PaymentResultStatus.APPROVED);
@@ -342,7 +343,7 @@ class TossPaymentsAdapterTest {
         repository.save(new SavedPaymentMethod(
                 "pm_dead_1",
                 "CUST-400",
-                EbpPaymentMethodType.QUICK_TRANSFER,
+                TossPaymentMethodType.QUICK_TRANSFER,
                 encrypted,
                 "20",
                 SavedPaymentMethodStatus.ACTIVE,
@@ -355,7 +356,7 @@ class TossPaymentsAdapterTest {
         assertThatThrownBy(() -> adapter.execute(
                 STORE_A_CREDENTIALS,
                 PaymentIntentCommand.chargeSaved(
-                        EbpPaymentMethodType.QUICK_TRANSFER,
+                        TossPaymentMethodType.QUICK_TRANSFER,
                         "pm_dead_1",
                         "CUST-400",
                         "ORD-DEAD-1",
@@ -379,7 +380,7 @@ class TossPaymentsAdapterTest {
         repository.save(new SavedPaymentMethod(
                 "pm_dead_2",
                 "CUST-401",
-                EbpPaymentMethodType.QUICK_TRANSFER,
+                TossPaymentMethodType.QUICK_TRANSFER,
                 crypto.encrypt("deleted_billing_key"),
                 "20",
                 SavedPaymentMethodStatus.ACTIVE,
@@ -391,7 +392,7 @@ class TossPaymentsAdapterTest {
         assertThatThrownBy(() -> adapter.execute(
                 STORE_A_CREDENTIALS,
                 PaymentIntentCommand.chargeSaved(
-                        EbpPaymentMethodType.QUICK_TRANSFER,
+                        TossPaymentMethodType.QUICK_TRANSFER,
                         "pm_dead_2",
                         "CUST-401",
                         "ORD-DEAD-2",
@@ -440,7 +441,7 @@ class TossPaymentsAdapterTest {
 
         assertThatThrownBy(() -> adapter.execute(
                 STORE_A_CREDENTIALS,
-                PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_exp", "ORD-EXP", 10000L, 10000L)
+                PaymentIntentCommand.payNow(TossPaymentMethodType.TOSSPAY, "pk_exp", "ORD-EXP", 10000L, 10000L)
         ))
                 .isInstanceOf(PgBusinessException.class)
                 .satisfies(ex -> {
@@ -454,7 +455,7 @@ class TossPaymentsAdapterTest {
 
         assertThatThrownBy(() -> adapter.execute(
                 STORE_A_CREDENTIALS,
-                PaymentIntentCommand.registerMethodOnly(EbpPaymentMethodType.QUICK_TRANSFER, "auth_err", "CUST-ERR")
+                PaymentIntentCommand.registerMethodOnly(TossPaymentMethodType.QUICK_TRANSFER, "auth_err", "CUST-ERR")
         ))
                 .isInstanceOf(PgBusinessException.class)
                 .satisfies(ex -> {
@@ -474,7 +475,7 @@ class TossPaymentsAdapterTest {
         repository.save(new SavedPaymentMethod(
                 "pm_timeout_bk",
                 "CUST-TO",
-                EbpPaymentMethodType.QUICK_TRANSFER,
+                TossPaymentMethodType.QUICK_TRANSFER,
                 encrypted,
                 "20",
                 SavedPaymentMethodStatus.ACTIVE,
@@ -489,7 +490,7 @@ class TossPaymentsAdapterTest {
         PaymentExecutionResult result = adapter.execute(
                 STORE_A_CREDENTIALS,
                 PaymentIntentCommand.chargeSaved(
-                        EbpPaymentMethodType.QUICK_TRANSFER,
+                        TossPaymentMethodType.QUICK_TRANSFER,
                         "pm_timeout_bk",
                         "CUST-TO",
                         "ORD-BK-TO",
@@ -521,7 +522,7 @@ class TossPaymentsAdapterTest {
 
         assertThatThrownBy(() -> adapter.execute(
                 STORE_A_CREDENTIALS,
-                PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_dup_tamper", "ORD-DUP-TAMPER", 15000L, 15000L)
+                PaymentIntentCommand.payNow(TossPaymentMethodType.TOSSPAY, "pk_dup_tamper", "ORD-DUP-TAMPER", 15000L, 15000L)
         ))
                 .isInstanceOf(PaymentAmountMismatchException.class)
                 .satisfies(ex -> {
@@ -548,11 +549,11 @@ class TossPaymentsAdapterTest {
 
         PaymentExecutionResult resultA = adapter.execute(
                 STORE_A_CREDENTIALS,
-                PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_multi_a", "ORD-MULTI-A", 11000L, 11000L)
+                PaymentIntentCommand.payNow(TossPaymentMethodType.TOSSPAY, "pk_multi_a", "ORD-MULTI-A", 11000L, 11000L)
         );
         PaymentExecutionResult resultB = adapter.execute(
                 STORE_B_CREDENTIALS,
-                PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_multi_b", "ORD-MULTI-B", 22000L, 22000L)
+                PaymentIntentCommand.payNow(TossPaymentMethodType.TOSSPAY, "pk_multi_b", "ORD-MULTI-B", 22000L, 22000L)
         );
 
         assertThat(resultA.status()).isEqualTo(PaymentResultStatus.APPROVED);
@@ -570,7 +571,7 @@ class TossPaymentsAdapterTest {
     @Test
     void nullCredentialsThrowsBeforeCallingClient() {
         PaymentIntentCommand intent = PaymentIntentCommand.payNow(
-                EbpPaymentMethodType.TOSSPAY, "pk_null", "ORD-NULL", 10000L, 10000L
+                TossPaymentMethodType.TOSSPAY, "pk_null", "ORD-NULL", 10000L, 10000L
         );
 
         assertThatThrownBy(() -> adapter.execute(null, intent))
@@ -580,6 +581,43 @@ class TossPaymentsAdapterTest {
         assertThatThrownBy(() -> adapter.reconcileByOrderId(null, "ORD-NULL"))
                 .isInstanceOf(NullPointerException.class);
 
+        verifyNoInteractions(client);
+    }
+
+    /**
+     * 토스페이먼츠 전용 수단({@link TossPaymentMethodType})이 아닌 타 PG 결제수단 전달 시
+     * {@code UNSUPPORTED_PAYMENT_METHOD} 예외가, 빌링키 미지원 수단({@code TOSSPAY})으로
+     * 수단 등록 요청 시 {@code UNSUPPORTED_BILLING_METHOD} 예외가 PG 호출 전에 발생하는지 검증합니다.
+     */
+    @Test
+    void unsupportedPaymentMethodAndNonBillingMethodThrowBeforeCallingClient() {
+        PaymentMethodType foreignMethod = () -> "OTHER_PG_CARD";
+        PaymentIntentCommand foreignIntent = PaymentIntentCommand.payNow(
+                foreignMethod, "pk_foreign", "ORD-FOREIGN", 10000L, 10000L
+        );
+
+        assertThatThrownBy(() -> adapter.execute(STORE_A_CREDENTIALS, foreignIntent))
+                .isInstanceOf(PgBusinessException.class)
+                .satisfies(ex -> {
+                    PgBusinessException biz = (PgBusinessException) ex;
+                    assertThat(biz.getErrorCode()).isEqualTo("UNSUPPORTED_PAYMENT_METHOD");
+                    assertThat(biz.isRetryable()).isFalse();
+                });
+
+        PaymentIntentCommand nonBillingIntent = PaymentIntentCommand.registerMethodOnly(
+                TossPaymentMethodType.TOSSPAY, "auth_tosspay", "CUST-1"
+        );
+        assertThatThrownBy(() -> adapter.execute(STORE_A_CREDENTIALS, nonBillingIntent))
+                .isInstanceOf(PgBusinessException.class)
+                .satisfies(ex -> {
+                    PgBusinessException biz = (PgBusinessException) ex;
+                    assertThat(biz.getErrorCode()).isEqualTo("UNSUPPORTED_BILLING_METHOD");
+                    assertThat(biz.isRetryable()).isFalse();
+                });
+
+        assertThat(TossPaymentMethodType.TOSSPAY.code()).isEqualTo("TOSSPAY");
+        assertThat(TossPaymentMethodType.TOSSPAY.supportsBilling()).isFalse();
+        assertThat(TossPaymentMethodType.QUICK_TRANSFER.supportsBilling()).isTrue();
         verifyNoInteractions(client);
     }
 
