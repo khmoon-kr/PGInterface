@@ -18,13 +18,13 @@
 
 ## 패키지 구조
 
-### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG 독립 영역
-- `domain.PgCredentials`: 멀티 스토어 환경에서 요청마다 전달받는 동적 API 인증 키(`toString()` 마스킹)
-- `exception.PgApiException`, `exception.PgTransportException`: PG 서버 HTTP `4xx`/`5xx` 예외 및 마스킹된 전송 장애 예외 기본 클래스
-- `support.SensitiveDataMasker`: `Authorization` 헤더, `/v1/billing/[MASKED]` 경로, JSON 민감 필드 및 예외 메시지 마스킹
+### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG·도메인 독립 HTTP/보안 인프라
+- `http`: `RestClientFactory`, `RestClientOptions`, `RestClientLoggingInterceptor`, `HttpAuth`(`BasicAuth`, `BearerAuth`) — 타임아웃·JSON 헤더·커스터마이저 격리가 적용된 기반 `RestClient` 생성, 요청 단위 동적 `Basic`/`Bearer` 인증 파생 및 마스킹 로깅
+- `exception`: `PgApiException`, `PgTransportException` — PG 서버 HTTP `4xx`/`5xx` 예외 및 마스킹된 전송 장애 예외 기본 클래스
+- `support`: `SensitiveDataMasker`, `PathSegmentValidator` — `Authorization`(`Basic`/`Bearer`) 헤더, `/v1/billing/[MASKED]` 경로, JSON 민감 필드·예외 메시지 마스킹 및 경로 세그먼트 검증
 
 ### 2. 토스페이먼츠 공급사 계층 (`com.nebp.pginterface.v2.provider.tosspayments`)
-- `config`: `TossPaymentsProperties` (`nebp.pg.v2.tosspayments` 공통 URL·타임아웃), `TossPaymentsRestClientConfig` (`v2TossPaymentsRestClient` 전용 빌드), `TossPaymentsLoggingInterceptor`
+- `config`: `TossPaymentsProperties` (`nebp.pg.v2.tosspayments` 공통 URL·타임아웃), `TossPaymentsRestClientConfig` (`RestClientFactory`로 `v2TossPaymentsRestClient` 전용 빌드)
 - `client.TossPaymentsClient` (`v2TossPaymentsClient`): 5개 토스페이먼츠 API와 1:1 매칭
   - `confirm` (`POST /v1/payments/confirm`)
   - `issueBillingKey` (`POST /v1/billing/authorizations/issue`)
@@ -56,21 +56,21 @@ nebp:
         read-timeout: 20s
 ```
 
-페이먼트·배치·어드민 애플리케이션의 어댑터/서비스 계층에서는 스토어별 `PgCredentials`와 요청 DTO를 조립해 `TossPaymentsClient`를 직접 호출하고, 반환된 DTO 또는 예외를 비즈니스 규칙에 맞게 처리합니다.
+페이먼트·배치·어드민 애플리케이션의 어댑터/서비스 계층에서는 스토어별 `BasicAuth`와 요청 DTO를 조립해 `TossPaymentsClient`를 직접 호출하고, 반환된 DTO 또는 예외를 비즈니스 규칙에 맞게 처리합니다.
 
 ```java
-PgCredentials storeCredentials = PgCredentials.ofSecretKey(storeSecretKey);
+BasicAuth storeAuth = BasicAuth.of(storeSecretKey);
 
 try {
     TossPaymentsPaymentResponse response = tossPaymentsClient.confirm(
-            storeCredentials,
+            storeAuth,
             new TossPaymentsConfirmRequest(paymentKey, orderId, amount),
             orderId
     );
     // 상위 페이먼트 앱에서 원장 금액(response.totalAmount()) 및 status("DONE") 검증·반영
 } catch (TossPaymentsApiException ex) {
     if (ex.matches(TossPaymentsErrorCode.ALREADY_PROCESSED_PAYMENT)) {
-        TossPaymentsPaymentResponse existing = tossPaymentsClient.getPaymentByOrderId(storeCredentials, orderId);
+        TossPaymentsPaymentResponse existing = tossPaymentsClient.getPaymentByOrderId(storeAuth, orderId);
         // 기존 승인 결과 기반 멱등 처리
     } else if (ex.is5xxServerError()) {
         // 미확정(UNKNOWN) 적재 후 배치 대사 대상으로 전환

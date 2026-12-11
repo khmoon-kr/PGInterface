@@ -19,7 +19,7 @@
 ## 2. 아키텍처 경계 및 레거시 공존 규칙 (JLBP-2, JLBP-6)
 
 - **패키지 계층 분리 및 순수 SDK 경계**:
-  - `com.nebp.pginterface.v2.core.*`: PG 독립 공통 동적 인증 모델(`PgCredentials`), API·전송 예외(`PgApiException`, `PgTransportException`), 민감정보 마스킹 유틸리티(`SensitiveDataMasker`)
+  - `com.nebp.pginterface.v2.core.*`: PG·도메인 독립 공통 HTTP 클라이언트 팩토리(`RestClientFactory`, `RestClientOptions`, `RestClientLoggingInterceptor`), HTTP 인증 모델(`HttpAuth`, `BasicAuth`, `BearerAuth`), API·전송 예외(`PgApiException`, `PgTransportException`), 민감정보 마스킹 및 경로 검증 유틸리티(`SensitiveDataMasker`, `PathSegmentValidator`)
   - `com.nebp.pginterface.v2.provider.<pg>.*`: 특정 PG사 전용 설정, 1:1 REST API 클라이언트(`*Client`), 요청·응답 DTO, PG별 API·전송 예외
   - **책임 경계**: `PGInterface`에는 비즈니스 로직(원장 금액 대조, 결제수단 DB 영속화 및 빌링키 암복호화, 복합 결제 시나리오 조율, 멱등 재시도 판단)을 두지 않으며, 이는 상위 애플리케이션(페이먼트·배치·어드민)에서 담당한다. `PGInterface`는 PG API 호출, DTO 직렬화/역직렬화, 민감정보 마스킹 로깅, 예외 변환에만 집중한다.
 - **의존성 단방향 원칙**: `v2.core`는 절대로 `v2.provider.*`를 import하거나 특정 PG DTO를 Public 반환 타입에 노출하지 않는다.
@@ -38,15 +38,15 @@
 - **클라이언트 단일화**: **`org.springframework.web.client.RestClient`만** 사용한다. `RestTemplate`, `WebClient`, `FeignClient` 사용을 금지한다.
 - **멀티 스토어 동적 인증 원칙**:
   - EVP 등 멀티 스토어 환경에서는 가맹점마다 인증 키가 달라지므로 `secretKey` 등 스토어별 PG 인증 키를 `application.yml` 프로퍼티나 싱글턴 `RestClient.defaultHeaders`에 고정하지 않는다.
-  - 호출 앞단에서 요청마다 `PgCredentials`로 인증 키를 전달받아 HTTP 요청 단위 `Authorization` 헤더를 동적으로 주입한다.
+  - 호출 앞단에서 요청마다 `BasicAuth` / `BearerAuth`(`HttpAuth`)로 인증 정보를 전달받아 `RestClientFactory.withBasicAuth(...)` · `withBearerAuth(...)` 등을 통해 요청 단위 `Authorization` 헤더를 동적으로 적용한다.
 - **호스트 앱 비침투 격리**:
   - 전역 `RestClientCustomizer` Bean을 등록하지 않는다.
-  - 공급사 설정 클래스(`TossPaymentsRestClientConfig`) 내부에서 전용 `RestClient.Builder`를 생성해 `@Bean("v2<Pg>RestClient")`를 만들고 `@Qualifier`로 주입한다.
+  - 공급사 설정 클래스(`TossPaymentsRestClientConfig`) 내부에서 코어 `RestClientFactory.createJsonClient(...)`를 호출해 `@Bean("v2<Pg>RestClient")`를 만들고 `@Qualifier`로 주입한다.
   - 주입받은 `ObjectProvider<RestClientCustomizer>`는 `requestFactory` 설정 직후, 그리고 `.baseUrl(...)` / `.defaultHeaders(...)` / `.requestInterceptor(...)` 지정 **이전에** 적용해 `@RestClientTest`의 `MockServerRestClientCustomizer`는 수용하되 외부 커스터마이저가 기본 URL·공통 헤더를 덮어쓰지 못하게 한다.
 - **필수 타임아웃 및 설정 검증**:
   - `connectTimeout`과 `readTimeout`은 모두 양수(`> 0`)여야 하며 `baseUrl`은 `http`/`https` 스킴을 검증한다.
 - **경로 변수(Path Segment) 검증**:
-  - URI 경로에 삽입되는 `paymentKey`, `billingKey`, `orderId` 등은 HTTP 호출 전 `null`/공백, `/`, `\`, `..`, 제어문자 포함 여부를 검증한다.
+  - URI 경로에 삽입되는 `paymentKey`, `billingKey`, `orderId` 등은 HTTP 호출 전 `PathSegmentValidator.requireSafe(...)`를 통해 `null`/공백, `/`, `\`, `..`, 제어문자 포함 여부를 검증한다.
 
 ---
 
@@ -74,10 +74,10 @@
 ## 6. 보안 및 민감정보 비노출 (Zero-Leak Policy)
 
 - **4대 누출 경로 완전 차단**:
-  1. HTTP 헤더: `Authorization` 헤더는 `Basic [MASKED]`로만 로깅한다.
+  1. HTTP 헤더: `Authorization` 헤더는 `Basic [MASKED]`, `Bearer [MASKED]` 등 인증 스킴만 남기고 마스킹해 로깅한다.
   2. URI 경로: `/v1/billing/{billingKey}` 로깅 및 전송 예외 메시지 기록 시 `/v1/billing/[MASKED]`로 마스킹한다(`/v1/billing/authorizations/...` 제외).
-  3. JSON 본문 및 자유 텍스트: `billingKey`, `secretKey`, `clientKey`, `authKey` 필드는 로그 및 `SensitiveDataMasker.maskFreeText(...)`(예: `TossPaymentsTransportException.getMessage()`, 비정형 오류 응답)에서 반드시 치환하며, 원인 예외(`getCause()`) 역시 민감 텍스트가 포함된 경우 첨부하지 않는다.
-  4. `toString()` 차단: `secretKey`, `clientKey`, `billingKey`, `authKey`를 보유한 모든 `record`(`PgCredentials`, `TossPaymentsBillingIssueRequest`, `TossPaymentsBillingIssueResponse`)는 `toString()`을 오버라이드해 `[MASKED]`로 출력한다.
+  3. JSON 본문 및 자유 텍스트: `billingKey`, `secretKey`, `clientKey`, `authKey`, `accessToken` 필드는 로그 및 `SensitiveDataMasker.maskFreeText(...)`(예: `TossPaymentsTransportException.getMessage()`, 비정형 오류 응답)에서 반드시 치환하며, 원인 예외(`getCause()`) 역시 민감 텍스트가 포함된 경우 첨부하지 않는다.
+  4. `toString()` 차단: `username`, `password`, `token`, `billingKey`, `authKey` 등 민감 인증정보를 보유한 모든 `record`(`BasicAuth`, `BearerAuth`, `TossPaymentsBillingIssueRequest`, `TossPaymentsBillingIssueResponse`)는 `toString()`을 오버라이드해 `[MASKED]`로 출력한다.
 
 ---
 
@@ -109,11 +109,11 @@
 3. 모든 Spring Bean이 `"v2..."` 명시적 이름과 `nebp.pg.v2.*` 프로퍼티를 사용하는가? (`PgArchitectureTest` 자동 검증)
 4. `RestTemplate`, `WebClient`, `FeignClient`가 전혀 사용되지 않았는가? (`PgArchitectureTest` 자동 검증)
 5. 모든 `provider..dto` 클래스가 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`인가? (`PgArchitectureTest` 자동 검증)
-6. 외부 HTTP 클라이언트에 양수 `connectTimeout` / `readTimeout`이 명시되었으며, 스토어별 인증 키가 설정 파일에 고정되지 않고 요청마다 `PgCredentials`로 동적 전달되는가?
-7. Path Variable 입력값에 대한 공백·경로 탐색(`..`, `/`, `\`) 검증이 있는가?
+6. 외부 HTTP 클라이언트에 양수 `connectTimeout` / `readTimeout`이 명시되었으며, 스토어별 인증 키가 설정 파일에 고정되지 않고 요청마다 `HttpAuth`(`BasicAuth`, `BearerAuth`) 및 `RestClientFactory`로 동적 전달되는가?
+7. Path Variable 입력값에 대한 공백·경로 탐색(`..`, `/`, `\`) 검증이 `PathSegmentValidator.requireSafe(...)`로 수행되는가?
 8. 상태 변경 API(`confirm`, `chargeBilling`, `cancel`)가 `Idempotency-Key` 헤더를 지원하며 비즈니스 로직 없이 순수 1:1 요청·응답 DTO 계약을 지키는가?
 9. HTTP 오류(`4xx`/`5xx`)가 `PgApiException`(`TossPaymentsApiException`)으로, Timeout/네트워크 장애가 마스킹된 `PgTransportException`(`TossPaymentsTransportException`)으로 변환되어 상위 애플리케이션이 안전하게 분기할 수 있는가?
-10. 헤더, URI 경로, JSON 바디, 예외 메시지·원인 예외, `toString()`(`PgCredentials` 포함) 어디에도 평문 비밀값이 남지 않는가?
+10. 헤더, URI 경로, JSON 바디, 예외 메시지·원인 예외, `toString()`(`BasicAuth`, `BearerAuth` 포함) 어디에도 평문 비밀값이 남지 않는가?
 11. 모든 패키지의 `package-info.java`, 모든 파일(클래스·인터페이스·`record`·`enum`)의 책임 주석, 모든 메서드·생성자의 동작 주석이 누락 및 doclint 오류 없이 작성되었는가? (`SourceDocumentationTest`, `./gradlew javadoc` 자동 검증)
 12. 하나의 클래스나 메서드가 과도한 복잡도를 가지거나 여러 책임(SRP 위반)을 동시에 가지고 있지 않은가? (`CodeComplexityTest` 자동 검증 및 단일 책임 분리 리뷰)
 
