@@ -42,6 +42,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.ResourceAccessException;
 
+/**
+ * {@link TossPaymentsAdapter}의 실행 모드 라우팅, 금액 검증, 멱등 복구, 미확정({@code UNKNOWN})
+ * 보호, 빌링키 암호화 저장·비활성화 및 마스킹 처리를 검증하는 단위 테스트입니다.
+ */
 @ExtendWith(MockitoExtension.class)
 class TossPaymentsAdapterTest {
 
@@ -54,6 +58,9 @@ class TossPaymentsAdapterTest {
     private InMemorySavedPaymentMethodRepository repository;
     private TossPaymentsAdapter adapter;
 
+    /**
+     * 각 테스트 전 암호화기, 인메모리 저장소 및 {@link TossPaymentsAdapter} 인스턴스를 초기화합니다.
+     */
     @BeforeEach
     void setUp() {
         crypto = new AesGcmBillingKeyCrypto(TEST_AES_KEY_BASE64);
@@ -61,6 +68,10 @@ class TossPaymentsAdapterTest {
         adapter = new TossPaymentsAdapter(client, crypto, repository);
     }
 
+    /**
+     * 일반결제({@code PAY_NOW}) 모드에서 토스페이와 빠른계좌이체가 모두 정상 승인되고
+     * 원본 응답 DTO 추출이 동작하는지 검증합니다.
+     */
     @Test
     void payNowSupportsTossPayAndQuickTransfer() {
         TossPaymentResponse tossPayResp = doneResponse(
@@ -96,6 +107,10 @@ class TossPaymentsAdapterTest {
                 .isEqualTo("20");
     }
 
+    /**
+     * 원장 기대 금액과 요청 금액이 다르면 PG API를 호출하기 전에 즉시
+     * {@link PaymentAmountMismatchException}이 발생하는지 검증합니다.
+     */
     @Test
     void amountMismatchThrowsBeforeCallingClient() {
         PaymentIntentCommand tamperedIntent = PaymentIntentCommand.payNow(
@@ -114,6 +129,10 @@ class TossPaymentsAdapterTest {
         verifyNoInteractions(client);
     }
 
+    /**
+     * 수단 등록 전용(Case A) 실행 시 빌링키 발급 후 평문이 아닌 암호문으로 저장되고
+     * 결제 없이 {@code METHOD_REGISTERED}가 반환되는지 검증합니다.
+     */
     @Test
     void registerMethodCaseAIssuesEncryptsAndSavesActiveMethodWithoutCharging() {
         TossBillingIssueResponse issueResponse = new TossBillingIssueResponse(
@@ -144,6 +163,9 @@ class TossPaymentsAdapterTest {
         verify(client).issueBillingKey(new TossBillingIssueRequest("auth_1", "CUST-100"));
     }
 
+    /**
+     * 수단 등록 및 즉시결제(Case B) 실행 시 빌링키 저장 직후 초회 결제가 승인되는지 검증합니다.
+     */
     @Test
     void registerMethodCaseBIssuesSavesAndImmediatelyCharges() {
         TossBillingIssueResponse issueResponse = new TossBillingIssueResponse(
@@ -187,6 +209,10 @@ class TossPaymentsAdapterTest {
         assertThat(repository.findById(result.savedPaymentMethodId())).isPresent();
     }
 
+    /**
+     * 저장 수단 결제({@code CHARGE_SAVED}) 시 저장소의 암호화된 빌링키를 복호화해
+     * 자동결제를 승인하는지 검증합니다.
+     */
     @Test
     void chargeSavedDecryptsStoredBillingKeyAndCharges() {
         String encrypted = crypto.encrypt("stored_billing_key_abc");
@@ -228,6 +254,10 @@ class TossPaymentsAdapterTest {
         assertThat(result.approvedAmount()).isEqualTo(12000L);
     }
 
+    /**
+     * 승인·취소 중 타임아웃이나 {@code 5xx} 발생 시 {@code UNKNOWN}({@code PENDING_RECONCILE})을 반환하고,
+     * {@code reconcileByOrderId} 호출로 최종 상태를 확정할 수 있는지 검증합니다.
+     */
     @Test
     void timeoutAnd5xxReturnUnknownPendingReconcileAndReconcileResolvesStatus() {
         when(client.confirm(any(), eq("ORD-TIMEOUT")))
@@ -267,6 +297,9 @@ class TossPaymentsAdapterTest {
         assertThat(notFound.reconcileState()).isEqualTo(ReconcileState.CONFIRMED);
     }
 
+    /**
+     * {@code ALREADY_PROCESSED_PAYMENT} 수신 시 주문 번호 조회를 통해 멱등 승인 결과로 복구하는지 검증합니다.
+     */
     @Test
     void alreadyProcessedPaymentTriggersIdempotentOrderLookup() {
         when(client.confirm(any(), eq("ORD-DUP")))
@@ -283,6 +316,10 @@ class TossPaymentsAdapterTest {
         assertThat(result.paymentKey()).isEqualTo("pk_dup");
     }
 
+    /**
+     * {@code INVALID_BILLING_KEY} 및 {@code DELETED_BILLING_KEY} 수신 시 저장 결제수단 상태를
+     * {@code INACTIVE}로 전환하고 {@code DEACTIVATE_PAYMENT_METHOD} 액션을 반환하는지 검증합니다.
+     */
     @Test
     void invalidAndDeletedBillingKeyDeactivateSavedPaymentMethod() {
         String encrypted = crypto.encrypt("dead_billing_key");
@@ -355,6 +392,10 @@ class TossPaymentsAdapterTest {
                 .isEqualTo(SavedPaymentMethodStatus.INACTIVE);
     }
 
+    /**
+     * 토스페이먼츠 4xx 비즈니스 에러 코드들이 설계된 {@link PaymentErrorAction}과
+     * {@code retryable} 플래그로 정확히 매핑되는지 검증합니다.
+     */
     @Test
     void businessErrorCodesMapToExpectedActions() {
         when(client.cancel(eq("pk_old"), any(), eq("CAN-1")))
@@ -403,6 +444,10 @@ class TossPaymentsAdapterTest {
                 });
     }
 
+    /**
+     * 빌링키 과금 타임아웃 예외 메시지에 평문 빌링키 URI가 포함된 경우
+     * {@code unresolvedReason}에서 {@code /v1/billing/[MASKED]}로 마스킹되는지 검증합니다.
+     */
     @Test
     void billingChargeTimeoutMasksBillingKeyInUnresolvedReason() {
         String encrypted = crypto.encrypt("stored_secret_bk_999");
@@ -442,6 +487,10 @@ class TossPaymentsAdapterTest {
                 .contains("/v1/billing/[MASKED]");
     }
 
+    /**
+     * 중복 결제 멱등 조회 결과의 {@code totalAmount}가 원장 기대 금액과 다를 경우
+     * {@link PaymentAmountMismatchException}이 발생하는지 검증합니다.
+     */
     @Test
     void alreadyProcessedPaymentWithMismatchedTotalAmountThrowsAmountMismatch() {
         when(client.confirm(any(), eq("ORD-DUP-TAMPER")))
@@ -460,6 +509,16 @@ class TossPaymentsAdapterTest {
                 });
     }
 
+    /**
+     * 테스트용 {@code DONE} 상태 {@link TossPaymentResponse} 픽스처를 생성합니다.
+     *
+     * @param paymentKey PG 결제 키
+     * @param orderId 주문 번호
+     * @param amount 결제 금액
+     * @param easyPay 간편결제 상세(선택)
+     * @param transfer 계좌이체 상세(선택)
+     * @return 승인 완료 상태의 테스트 응답 객체
+     */
     private TossPaymentResponse doneResponse(
             String paymentKey,
             String orderId,
