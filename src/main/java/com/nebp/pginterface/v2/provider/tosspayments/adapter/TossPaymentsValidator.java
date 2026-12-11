@@ -1,6 +1,5 @@
 package com.nebp.pginterface.v2.provider.tosspayments.adapter;
 
-import com.nebp.pginterface.v2.core.domain.PaymentIntentCommand;
 import com.nebp.pginterface.v2.core.domain.PaymentMethodType;
 import com.nebp.pginterface.v2.core.domain.PgCredentials;
 import com.nebp.pginterface.v2.core.exception.PaymentAmountMismatchException;
@@ -11,7 +10,7 @@ import java.util.Objects;
 import org.springframework.util.StringUtils;
 
 /**
- * 토스페이먼츠 어댑터 실행 전 인증 정보, 결제 의도 커맨드, 지원 결제수단, 취소 입력값 및
+ * 토스페이먼츠 어댑터 실행 전 인증 정보, 지원 결제수단, 승인·등록·취소 입력값 및
  * 원장 금액 일치 여부를 사전 검증하는 단일 책임 검증기입니다.
  */
 final class TossPaymentsValidator {
@@ -28,16 +27,50 @@ final class TossPaymentsValidator {
     }
 
     /**
-     * 결제 의도 커맨드 기본 헤더({@code intent}, {@code methodType}, {@code mode})가 모두 유효하며
-     * 토스페이먼츠 지원 수단인지 검증합니다.
+     * 일반결제 승인({@code confirm}) 호출 전 인증 정보, 토스페이먼츠 결제수단, 결제 키,
+     * 주문 번호 및 원장 금액 일치 여부를 검증합니다.
      *
-     * @param intent 검증할 결제 의도 커맨드
+     * @param credentials 스토어별 PG API 동적 인증 정보
+     * @param methodType 토스페이먼츠 결제수단 유형
+     * @param paymentKey PG 결제 키
+     * @param orderId 주문 번호
+     * @param expectedAmount 원장 기대 금액
+     * @param amount 요청 결제 금액
      */
-    void validateIntentHeader(PaymentIntentCommand intent) {
-        Objects.requireNonNull(intent, "intent must not be null");
-        Objects.requireNonNull(intent.methodType(), "methodType must not be null");
-        Objects.requireNonNull(intent.mode(), "mode must not be null");
-        requireTossPaymentsMethod(intent.methodType());
+    void validateConfirmInput(
+            PgCredentials credentials,
+            TossPaymentsMethodType methodType,
+            String paymentKey,
+            String orderId,
+            long expectedAmount,
+            long amount
+    ) {
+        validateCredentials(credentials);
+        requireTossPaymentsMethod(methodType);
+        requireNonBlank(paymentKey, "paymentKey");
+        requireNonBlank(orderId, "orderId");
+        validateAmount(expectedAmount, amount);
+    }
+
+    /**
+     * 빌링키 발급({@code registerMethod} / {@code registerMethodAndCharge}) 호출 전
+     * 인증 정보, 빌링 지원 결제수단, 1회성 {@code authKey} 및 고객 식별자를 검증합니다.
+     *
+     * @param credentials 스토어별 PG API 동적 인증 정보
+     * @param methodType 토스페이먼츠 결제수단 유형
+     * @param authKey 빌링키 발급용 1회성 인증 키
+     * @param customerKey 가맹점 고객 식별자
+     */
+    void validateRegisterInput(
+            PgCredentials credentials,
+            TossPaymentsMethodType methodType,
+            String authKey,
+            String customerKey
+    ) {
+        validateCredentials(credentials);
+        requireBillingCapableMethod(methodType);
+        requireNonBlank(authKey, "authKey");
+        requireNonBlank(customerKey, "customerKey");
     }
 
     /**
@@ -80,13 +113,21 @@ final class TossPaymentsValidator {
     }
 
     /**
-     * 결제 취소 API 호출 전 {@code paymentKey}, {@code cancelReason} 및 양수 취소 금액을 검증합니다.
+     * 결제 취소 API 호출 전 인증 정보, {@code paymentKey}, {@code cancelReason} 및
+     * 양수 취소 금액을 검증합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param paymentKey 취소할 PG 결제 키
      * @param cancelReason 취소 사유
      * @param cancelAmount 부분 취소 금액(전액 취소 시 {@code null})
      */
-    void validateCancelInput(String paymentKey, String cancelReason, Long cancelAmount) {
+    void validateCancelInput(
+            PgCredentials credentials,
+            String paymentKey,
+            String cancelReason,
+            Long cancelAmount
+    ) {
+        validateCredentials(credentials);
         requireNonBlank(paymentKey, "paymentKey");
         requireNonBlank(cancelReason, "cancelReason");
         if (cancelAmount != null && cancelAmount <= 0) {
@@ -105,15 +146,8 @@ final class TossPaymentsValidator {
      * @param expectedAmount 원장 기대 금액
      * @param actualAmount 실제 요청 금액
      */
-    void validateAmount(Long expectedAmount, Long actualAmount) {
-        if (expectedAmount == null || actualAmount == null) {
-            throw new PaymentAmountMismatchException(
-                    "Both expectedAmount and amount are required",
-                    expectedAmount != null ? expectedAmount : 0L,
-                    actualAmount != null ? actualAmount : 0L
-            );
-        }
-        if (expectedAmount <= 0 || actualAmount <= 0 || !expectedAmount.equals(actualAmount)) {
+    void validateAmount(long expectedAmount, long actualAmount) {
+        if (expectedAmount <= 0 || actualAmount <= 0 || expectedAmount != actualAmount) {
             throw new PaymentAmountMismatchException(expectedAmount, actualAmount);
         }
     }

@@ -10,7 +10,7 @@
 
 ### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG 독립 영역
 - `config.PgCoreConfig`: `v2BillingKeyCrypto`, `v2SavedPaymentMethodPort` 기본 Bean 등록 (`@ConditionalOnMissingBean` 적용)
-- `domain`: `PgCredentials`(요청별 동적 인증 키), `PaymentMethodType`(PG 독립 결제수단 인터페이스), `PaymentExecutionMode`, `PaymentIntentCommand`, `PaymentExecutionResult`, `SavedPaymentMethod`, `SavedPaymentMethodPort`, `InMemorySavedPaymentMethodRepository`
+- `domain`: `PgCredentials`(요청별 동적 인증 키), `PaymentMethodType`(PG 독립 결제수단 인터페이스), `PaymentExecutionResult`, `SavedPaymentMethod`, `SavedPaymentMethodPort`, `InMemorySavedPaymentMethodRepository`
 - `security`: `BillingKeyCrypto`, `AesGcmBillingKeyCrypto` (AES-256-GCM 암복호화)
 - `exception`: `PgBusinessException`, `PaymentAmountMismatchException`, `PaymentErrorAction`
 - `support.SensitiveDataMasker`: `Authorization` 헤더, `/v1/billing/[MASKED]` 경로, JSON 내 민감 필드 마스킹
@@ -19,7 +19,7 @@
 - `domain`: `TossPaymentsMethodType` (`TOSSPAY`, `QUICK_TRANSFER` 및 빌링 지원 여부 정의)
 - `config`: `TossPaymentsProperties` (`nebp.pg.v2.tosspayments` 공통 URL·타임아웃), `TossPaymentsRestClientConfig` (`v2TossPaymentsRestClient` 전용 빌드), `TossPaymentsLoggingInterceptor`
 - `client.TossPaymentsClient` (`v2TossPaymentsClient`): 요청별 `PgCredentials` 기반 Basic 인증 주입 및 `confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`
-- `adapter.TossPaymentsAdapter` (`v2TossPaymentsAdapter`): 단일 책임 협력 클래스(`TossPaymentsValidator`, `TossPaymentsBillingKeyManager`, `TossPaymentsResponseMapper`, `TossPaymentsErrorTranslator`) 조합 및 실행 모드/멱등 복구 조율
+- `adapter.TossPaymentsAdapter` (`v2TossPaymentsAdapter`): 단일 책임 협력 클래스(`TossPaymentsValidator`, `TossPaymentsBillingKeyManager`, `TossPaymentsResponseMapper`, `TossPaymentsErrorTranslator`) 조합 및 직접 실행 API(`confirm`, `registerMethod`, `registerMethodAndCharge`, `chargeSavedMethod`, `cancel`, `reconcileByOrderId`) 제공
 - `dto` / `exception`: `@JsonIgnoreProperties(ignoreUnknown = true)` DTO 및 `TossPaymentsApiException`, `TossPaymentsErrorCode`
 
 ## 사내 프로젝트 적용 방법
@@ -49,14 +49,18 @@ nebp:
         read-timeout: 20s
 ```
 
-요청 시점에는 앞단(EVP 서비스)에서 스토어에 해당하는 키를 조회해 `PgCredentials`로 전달합니다.
+요청 시점에는 앞단(EVP 서비스)에서 스토어에 해당하는 키를 조회해 `PgCredentials`와 함께 `TossPaymentsAdapter` 메서드를 직접 호출합니다.
 
 ```java
 PgCredentials storeCredentials = PgCredentials.ofSecretKey(storeSecretKey);
 
-PaymentExecutionResult result = tossPaymentsAdapter.execute(
+PaymentExecutionResult result = tossPaymentsAdapter.confirm(
         storeCredentials,
-        PaymentIntentCommand.payNow(TossPaymentsMethodType.TOSSPAY, paymentKey, orderId, expectedAmount, amount)
+        TossPaymentsMethodType.TOSSPAY,
+        paymentKey,
+        orderId,
+        expectedAmount,
+        amount
 );
 ```
 

@@ -79,6 +79,30 @@ final class TossPaymentsErrorTranslator {
     }
 
     /**
+     * PG API 호출 중 발생한 예외가 {@code 5xx} 서버 오류이면 {@code UNKNOWN}({@code PENDING_RECONCILE})
+     * 결과를 반환하고, {@code 4xx} 클라이언트 오류이면 {@link #translate4xx}로 변환해 예외를 발생시킵니다.
+     *
+     * @param operation 오류 발생 작업 이름
+     * @param orderId 주문 번호(없으면 {@code null})
+     * @param paymentKey PG 결제 키(없으면 {@code null})
+     * @param savedPaymentMethodId 저장 결제수단 ID(없으면 {@code null})
+     * @param ex 발생한 {@link TossPaymentsApiException}
+     * @return {@code 5xx}인 경우 {@code UNKNOWN} 상태의 {@link PaymentExecutionResult}
+     */
+    PaymentExecutionResult handleApiErrorOrThrow4xx(
+            String operation,
+            String orderId,
+            String paymentKey,
+            String savedPaymentMethodId,
+            TossPaymentsApiException ex
+    ) {
+        if (ex.is5xxServerError()) {
+            return toServerUnknown(operation, orderId, paymentKey, savedPaymentMethodId, ex);
+        }
+        throw translate4xx(ex, savedPaymentMethodId);
+    }
+
+    /**
      * {@code 4xx} {@link TossPaymentsApiException}을 {@link TossPaymentsErrorCode} 정의에 따라 재시도 여부와
      * 후속 조치가 설정된 {@link PgBusinessException}으로 번역합니다.
      *

@@ -20,16 +20,23 @@ final class TossPaymentsBillingKeyManager {
 
     private final BillingKeyCrypto billingKeyCrypto;
     private final SavedPaymentMethodPort savedPaymentMethodPort;
+    private final TossPaymentsValidator validator;
 
     /**
-     * 빌링키 암호화 포트와 저장 결제수단 영속화 포트를 주입받아 관리자를 초기화합니다.
+     * 빌링키 암호화 포트, 저장 결제수단 영속화 포트 및 검증기를 주입받아 관리자를 초기화합니다.
      *
      * @param billingKeyCrypto 빌링키 암복호화 포트
      * @param savedPaymentMethodPort 저장 결제수단 영속화 포트
+     * @param validator 결제수단·입력 검증기
      */
-    TossPaymentsBillingKeyManager(BillingKeyCrypto billingKeyCrypto, SavedPaymentMethodPort savedPaymentMethodPort) {
+    TossPaymentsBillingKeyManager(
+            BillingKeyCrypto billingKeyCrypto,
+            SavedPaymentMethodPort savedPaymentMethodPort,
+            TossPaymentsValidator validator
+    ) {
         this.billingKeyCrypto = billingKeyCrypto;
         this.savedPaymentMethodPort = savedPaymentMethodPort;
+        this.validator = validator;
     }
 
     /**
@@ -61,11 +68,11 @@ final class TossPaymentsBillingKeyManager {
     }
 
     /**
-     * 기저장 결제수단 ID로 수단을 조회해 활성 상태와 고객 소유권 일치 여부를 검증하고
+     * 기저장 결제수단 ID로 수단을 조회해 빌링 지원 여부, 활성 상태, 고객 소유권 일치 여부를 검증하고
      * 평문 빌링키를 복호화해 과금 대상 정보를 반환합니다.
      *
      * @param savedPaymentMethodId 저장 결제수단 식별자
-     * @param requestedCustomerKey 요청 커맨드에 전달된 고객 식별자(선택)
+     * @param requestedCustomerKey 요청에 전달된 고객 식별자(선택)
      * @return 복호화된 빌링키와 고객 식별자가 담긴 {@link PreparedBillingTarget}
      */
     PreparedBillingTarget resolveActiveBillingTarget(String savedPaymentMethodId, String requestedCustomerKey) {
@@ -77,6 +84,7 @@ final class TossPaymentsBillingKeyManager {
                         PaymentErrorAction.NONE
                 ));
 
+        validator.requireBillingCapableMethod(savedMethod.methodType());
         if (savedMethod.status() != SavedPaymentMethodStatus.ACTIVE) {
             throw new PgBusinessException(
                     "INACTIVE_PAYMENT_METHOD",
@@ -86,6 +94,20 @@ final class TossPaymentsBillingKeyManager {
             );
         }
 
+        String resolvedCustomerKey = resolveCustomerKey(savedMethod, requestedCustomerKey);
+        String plainBillingKey = billingKeyCrypto.decrypt(savedMethod.encryptedBillingKey());
+        return new PreparedBillingTarget(plainBillingKey, savedMethod.id(), resolvedCustomerKey);
+    }
+
+    /**
+     * 저장된 결제수단의 소유자 {@code customerKey}와 요청 {@code customerKey}의 일치 여부를 검증하고
+     * 최종 사용할 고객 식별자를 확정합니다.
+     *
+     * @param savedMethod 조회된 저장 결제수단 도메인 모델
+     * @param requestedCustomerKey 요청에 전달된 고객 식별자(선택)
+     * @return 확정된 가맹점 고객 식별자
+     */
+    private String resolveCustomerKey(SavedPaymentMethod savedMethod, String requestedCustomerKey) {
         if (StringUtils.hasText(requestedCustomerKey)
                 && !Objects.equals(savedMethod.customerKey(), requestedCustomerKey)) {
             throw new PgBusinessException(
@@ -95,7 +117,6 @@ final class TossPaymentsBillingKeyManager {
                     PaymentErrorAction.NONE
             );
         }
-
         String resolvedCustomerKey = StringUtils.hasText(requestedCustomerKey)
                 ? requestedCustomerKey
                 : savedMethod.customerKey();
@@ -107,9 +128,7 @@ final class TossPaymentsBillingKeyManager {
                     PaymentErrorAction.NONE
             );
         }
-
-        String plainBillingKey = billingKeyCrypto.decrypt(savedMethod.encryptedBillingKey());
-        return new PreparedBillingTarget(plainBillingKey, savedMethod.id(), resolvedCustomerKey);
+        return resolvedCustomerKey;
     }
 
     /**
