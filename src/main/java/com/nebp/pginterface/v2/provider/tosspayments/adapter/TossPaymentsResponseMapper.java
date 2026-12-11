@@ -5,13 +5,13 @@ import com.nebp.pginterface.v2.core.domain.PaymentResultStatus;
 import com.nebp.pginterface.v2.core.exception.PaymentAmountMismatchException;
 import com.nebp.pginterface.v2.core.exception.PaymentErrorAction;
 import com.nebp.pginterface.v2.core.exception.PgBusinessException;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentResponse;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsPaymentResponse;
 
 /**
- * 토스페이먼츠 API 응답({@link TossPaymentResponse})의 사후 금액 검증 및 거래 상태 분기를 수행해
+ * 토스페이먼츠 API 응답({@link TossPaymentsPaymentResponse})의 사후 금액 검증 및 거래 상태 분기를 수행해
  * 코어 {@link PaymentExecutionResult}로 변환하는 단일 책임 매퍼입니다.
  */
-final class TossPaymentResponseMapper {
+final class TossPaymentsResponseMapper {
 
     /**
      * 승인 응답 DTO의 총액과 원장 기대 금액 일치 여부를 재검증하고, 거래 상태({@code DONE},
@@ -24,7 +24,7 @@ final class TossPaymentResponseMapper {
      * @return 검증·매핑된 {@link PaymentExecutionResult}
      */
     PaymentExecutionResult toApprovedOrUnknown(
-            TossPaymentResponse payment,
+            TossPaymentsPaymentResponse payment,
             String expectedOrderId,
             Long expectedAmount,
             String savedPaymentMethodId
@@ -74,7 +74,7 @@ final class TossPaymentResponseMapper {
      * @param paymentKey PG 결제 키
      * @return 취소 확정 또는 {@code UNKNOWN} 상태의 {@link PaymentExecutionResult}
      */
-    PaymentExecutionResult toCancelResult(TossPaymentResponse response, String orderId, String paymentKey) {
+    PaymentExecutionResult toCancelResult(TossPaymentsPaymentResponse response, String orderId, String paymentKey) {
         if (response == null) {
             return PaymentExecutionResult.unknown(orderId, paymentKey, null, "Empty PG cancel response");
         }
@@ -103,7 +103,7 @@ final class TossPaymentResponseMapper {
      */
     PaymentExecutionResult toQueriedResult(
             String orderId,
-            TossPaymentResponse payment,
+            TossPaymentsPaymentResponse payment,
             Long expectedAmount,
             String savedPaymentMethodId
     ) {
@@ -136,7 +136,7 @@ final class TossPaymentResponseMapper {
      * @param payment PG 결제 응답 DTO
      * @param expectedAmount 원장 기대 금액
      */
-    private void verifyApprovedAmount(TossPaymentResponse payment, Long expectedAmount) {
+    private void verifyApprovedAmount(TossPaymentsPaymentResponse payment, Long expectedAmount) {
         if (expectedAmount == null) {
             return;
         }

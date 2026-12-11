@@ -3,10 +3,10 @@ package com.nebp.pginterface.v2.provider.tosspayments.domain;
 import com.nebp.pginterface.v2.core.domain.PaymentMethodType;
 
 /**
- * 토스페이먼츠 v2 연동에서 지원하는 결제수단 유형을 정의하는 열거형입니다.
+ * 토스페이먼츠(TossPayments) v2 연동에서 지원하는 결제수단 유형을 정의하는 열거형입니다.
  */
-public enum TossPaymentMethodType implements PaymentMethodType {
-    /** 토스페이 간편결제 수단(단건 일반결제 전용) */
+public enum TossPaymentsMethodType implements PaymentMethodType {
+    /** 토스페이(TossPay) 간편결제 수단(단건 일반결제 전용) */
     TOSSPAY(false),
     /** 등록 계좌 기반 빠른계좌이체 수단(단건 일반결제 및 빌링키 자동결제 지원) */
     QUICK_TRANSFER(true);
@@ -18,7 +18,7 @@ public enum TossPaymentMethodType implements PaymentMethodType {
      *
      * @param billingSupported 빌링키 등록 및 저장 수단 자동결제 지원 여부
      */
-    TossPaymentMethodType(boolean billingSupported) {
+    TossPaymentsMethodType(boolean billingSupported) {
         this.billingSupported = billingSupported;
     }
 

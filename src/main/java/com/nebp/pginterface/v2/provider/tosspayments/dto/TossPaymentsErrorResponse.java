@@ -10,7 +10,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * @param message 토스페이먼츠 에러 상세 메시지
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record TossErrorResponse(
+public record TossPaymentsErrorResponse(
         String code,
         String message
 ) {

@@ -52,7 +52,7 @@ public record TossPaymentsProperties(
         String scheme = URI.create(candidate).getScheme();
         String lower = scheme != null ? scheme.toLowerCase(Locale.ROOT) : "";
         if (!"http".equals(lower) && !"https".equals(lower)) {
-            throw new IllegalArgumentException("toss payments baseUrl must use http or https scheme: " + candidate);
+            throw new IllegalArgumentException("TossPayments baseUrl must use http or https scheme: " + candidate);
         }
         return candidate;
     }

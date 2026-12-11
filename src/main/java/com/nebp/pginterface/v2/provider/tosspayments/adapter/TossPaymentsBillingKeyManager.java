@@ -6,8 +6,8 @@ import com.nebp.pginterface.v2.core.domain.SavedPaymentMethodStatus;
 import com.nebp.pginterface.v2.core.exception.PaymentErrorAction;
 import com.nebp.pginterface.v2.core.exception.PgBusinessException;
 import com.nebp.pginterface.v2.core.security.BillingKeyCrypto;
-import com.nebp.pginterface.v2.provider.tosspayments.domain.TossPaymentMethodType;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueResponse;
+import com.nebp.pginterface.v2.provider.tosspayments.domain.TossPaymentsMethodType;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingIssueResponse;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.util.StringUtils;
@@ -16,7 +16,7 @@ import org.springframework.util.StringUtils;
  * 토스페이먼츠 빌링키의 암호화 저장과 기저장 결제수단 조회·상태 검증·소유권 확인·복호화를
  * 전담하는 단일 책임 협력 클래스입니다.
  */
-final class TossBillingKeyManager {
+final class TossPaymentsBillingKeyManager {
 
     private final BillingKeyCrypto billingKeyCrypto;
     private final SavedPaymentMethodPort savedPaymentMethodPort;
@@ -27,7 +27,7 @@ final class TossBillingKeyManager {
      * @param billingKeyCrypto 빌링키 암복호화 포트
      * @param savedPaymentMethodPort 저장 결제수단 영속화 포트
      */
-    TossBillingKeyManager(BillingKeyCrypto billingKeyCrypto, SavedPaymentMethodPort savedPaymentMethodPort) {
+    TossPaymentsBillingKeyManager(BillingKeyCrypto billingKeyCrypto, SavedPaymentMethodPort savedPaymentMethodPort) {
         this.billingKeyCrypto = billingKeyCrypto;
         this.savedPaymentMethodPort = savedPaymentMethodPort;
     }
@@ -43,8 +43,8 @@ final class TossBillingKeyManager {
      */
     SavedPaymentMethod saveIssuedBillingKey(
             String customerKey,
-            TossPaymentMethodType methodType,
-            TossBillingIssueResponse issueResponse
+            TossPaymentsMethodType methodType,
+            TossPaymentsBillingIssueResponse issueResponse
     ) {
         String encryptedBillingKey = billingKeyCrypto.encrypt(issueResponse.billingKey());
         String bankCode = issueResponse.transfer() != null ? issueResponse.transfer().bankCode() : null;

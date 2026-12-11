@@ -23,7 +23,7 @@ import java.util.List;
  * @param cancels 취소 이력 목록
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record TossPaymentResponse(
+public record TossPaymentsPaymentResponse(
         String paymentKey,
         String orderId,
         String orderName,
@@ -33,16 +33,16 @@ public record TossPaymentResponse(
         Long balanceAmount,
         OffsetDateTime requestedAt,
         OffsetDateTime approvedAt,
-        TossEasyPayInfo easyPay,
-        TossTransferInfo transfer,
-        TossCardInfo card,
-        List<TossCancelDetail> cancels
+        TossPaymentsEasyPayInfo easyPay,
+        TossPaymentsTransferInfo transfer,
+        TossPaymentsCardInfo card,
+        List<TossPaymentsCancelDetail> cancels
 ) {
 
     /**
      * 취소 이력 목록({@code cancels})이 {@code null}이 아닌 경우 불변 리스트로 방어적 복사합니다.
      */
-    public TossPaymentResponse {
+    public TossPaymentsPaymentResponse {
         if (cancels != null) {
             cancels = List.copyOf(cancels);
         }

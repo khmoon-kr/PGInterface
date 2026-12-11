@@ -6,17 +6,17 @@ import com.nebp.pginterface.v2.core.domain.PgCredentials;
 import com.nebp.pginterface.v2.core.domain.SavedPaymentMethod;
 import com.nebp.pginterface.v2.core.domain.SavedPaymentMethodPort;
 import com.nebp.pginterface.v2.core.security.BillingKeyCrypto;
-import com.nebp.pginterface.v2.provider.tosspayments.adapter.TossBillingKeyManager.PreparedBillingTarget;
+import com.nebp.pginterface.v2.provider.tosspayments.adapter.TossPaymentsBillingKeyManager.PreparedBillingTarget;
 import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsClient;
-import com.nebp.pginterface.v2.provider.tosspayments.domain.TossPaymentMethodType;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingChargeRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueResponse;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossCancelRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossConfirmRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentResponse;
-import com.nebp.pginterface.v2.provider.tosspayments.exception.TossApiException;
-import com.nebp.pginterface.v2.provider.tosspayments.exception.TossErrorCode;
+import com.nebp.pginterface.v2.provider.tosspayments.domain.TossPaymentsMethodType;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingChargeRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingIssueRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingIssueResponse;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsCancelRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsConfirmRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsPaymentResponse;
+import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsApiException;
+import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsErrorCode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.ResourceAccessException;
 
@@ -25,19 +25,19 @@ import org.springframework.web.client.ResourceAccessException;
  * 스토어별 동적 인증 정보({@link PgCredentials})와 함께 토스페이먼츠 API 흐름으로
  * 조율(Orchestration)하는 서비스 어댑터입니다.
  *
- * <p>입력·금액 검증({@link TossPaymentValidator}), 빌링키 암복호화·저장소 관리
- * ({@link TossBillingKeyManager}), 응답 매핑({@link TossPaymentResponseMapper}),
- * 오류 번역({@link TossPaymentErrorTranslator})을 조합하여 각 실행 모드와
+ * <p>입력·금액 검증({@link TossPaymentsValidator}), 빌링키 암복호화·저장소 관리
+ * ({@link TossPaymentsBillingKeyManager}), 응답 매핑({@link TossPaymentsResponseMapper}),
+ * 오류 번역({@link TossPaymentsErrorTranslator})을 조합하여 각 실행 모드와
  * {@code ALREADY_PROCESSED_PAYMENT} 멱등 복구 흐름을 연결합니다.
  */
 @Service("v2TossPaymentsAdapter")
 public class TossPaymentsAdapter {
 
     private final TossPaymentsClient client;
-    private final TossPaymentValidator validator;
-    private final TossBillingKeyManager billingKeyManager;
-    private final TossPaymentResponseMapper responseMapper;
-    private final TossPaymentErrorTranslator errorTranslator;
+    private final TossPaymentsValidator validator;
+    private final TossPaymentsBillingKeyManager billingKeyManager;
+    private final TossPaymentsResponseMapper responseMapper;
+    private final TossPaymentsErrorTranslator errorTranslator;
 
     /**
      * 토스페이먼츠 HTTP 클라이언트, 빌링키 암호화기 및 저장 결제수단 포트를 주입받아
@@ -53,10 +53,10 @@ public class TossPaymentsAdapter {
             SavedPaymentMethodPort savedPaymentMethodPort
     ) {
         this.client = client;
-        this.validator = new TossPaymentValidator();
-        this.billingKeyManager = new TossBillingKeyManager(billingKeyCrypto, savedPaymentMethodPort);
-        this.responseMapper = new TossPaymentResponseMapper();
-        this.errorTranslator = new TossPaymentErrorTranslator(savedPaymentMethodPort);
+        this.validator = new TossPaymentsValidator();
+        this.billingKeyManager = new TossPaymentsBillingKeyManager(billingKeyCrypto, savedPaymentMethodPort);
+        this.responseMapper = new TossPaymentsResponseMapper();
+        this.errorTranslator = new TossPaymentsErrorTranslator(savedPaymentMethodPort);
     }
 
     /**
@@ -102,16 +102,16 @@ public class TossPaymentsAdapter {
         validator.validateCredentials(credentials);
         validator.validateCancelInput(paymentKey, cancelReason, cancelAmount);
 
-        TossCancelRequest request = (cancelAmount == null)
-                ? TossCancelRequest.fullCancel(cancelReason)
-                : TossCancelRequest.partialCancel(cancelReason, cancelAmount);
+        TossPaymentsCancelRequest request = (cancelAmount == null)
+                ? TossPaymentsCancelRequest.fullCancel(cancelReason)
+                : TossPaymentsCancelRequest.partialCancel(cancelReason, cancelAmount);
 
         try {
-            TossPaymentResponse response = client.cancel(credentials, paymentKey, request, cancelRequestId);
+            TossPaymentsPaymentResponse response = client.cancel(credentials, paymentKey, request, cancelRequestId);
             return responseMapper.toCancelResult(response, orderId, paymentKey);
         } catch (ResourceAccessException ex) {
             return errorTranslator.toNetworkUnknown("cancel", orderId, paymentKey, null, ex);
-        } catch (TossApiException ex) {
+        } catch (TossPaymentsApiException ex) {
             if (ex.is5xxServerError()) {
                 return errorTranslator.toServerUnknown("cancel", orderId, paymentKey, null, ex);
             }
@@ -145,13 +145,14 @@ public class TossPaymentsAdapter {
         validator.requireNonBlank(intent.orderId(), "orderId");
         validator.validateAmount(intent.expectedAmount(), intent.amount());
 
-        TossConfirmRequest request = new TossConfirmRequest(intent.paymentKey(), intent.orderId(), intent.amount());
+        TossPaymentsConfirmRequest request =
+                new TossPaymentsConfirmRequest(intent.paymentKey(), intent.orderId(), intent.amount());
         try {
-            TossPaymentResponse response = client.confirm(credentials, request, intent.orderId());
+            TossPaymentsPaymentResponse response = client.confirm(credentials, request, intent.orderId());
             return responseMapper.toApprovedOrUnknown(response, intent.orderId(), intent.expectedAmount(), null);
         } catch (ResourceAccessException ex) {
             return errorTranslator.toNetworkUnknown("confirm", intent.orderId(), intent.paymentKey(), null, ex);
-        } catch (TossApiException ex) {
+        } catch (TossPaymentsApiException ex) {
             return handlePaymentException(
                     credentials, ex, intent.orderId(), intent.paymentKey(), intent.expectedAmount(), null
             );
@@ -167,7 +168,7 @@ public class TossPaymentsAdapter {
      * @return 수단 등록 완료, 즉시결제 승인 또는 미확정 {@link PaymentExecutionResult}
      */
     private PaymentExecutionResult executeRegisterMethod(PgCredentials credentials, PaymentIntentCommand intent) {
-        TossPaymentMethodType methodType = validator.requireBillingCapableMethod(intent.methodType());
+        TossPaymentsMethodType methodType = validator.requireBillingCapableMethod(intent.methodType());
         validator.requireNonBlank(intent.authKey(), "authKey");
         validator.requireNonBlank(intent.customerKey(), "customerKey");
         if (intent.chargeImmediately()) {
@@ -175,14 +176,14 @@ public class TossPaymentsAdapter {
             validator.validateAmount(intent.expectedAmount(), intent.amount());
         }
 
-        TossBillingIssueResponse issueResponse;
+        TossPaymentsBillingIssueResponse issueResponse;
         try {
             issueResponse = client.issueBillingKey(
-                    credentials, new TossBillingIssueRequest(intent.authKey(), intent.customerKey())
+                    credentials, new TossPaymentsBillingIssueRequest(intent.authKey(), intent.customerKey())
             );
         } catch (ResourceAccessException ex) {
             return errorTranslator.toNetworkUnknown("billing key issuance", intent.orderId(), null, null, ex);
-        } catch (TossApiException ex) {
+        } catch (TossPaymentsApiException ex) {
             if (ex.is5xxServerError()) {
                 return errorTranslator.toServerUnknown("billing key issuance", intent.orderId(), null, null, ex);
             }
@@ -231,12 +232,12 @@ public class TossPaymentsAdapter {
     private PaymentExecutionResult executeBillingCharge(
             PgCredentials credentials, PreparedBillingTarget target, PaymentIntentCommand intent
     ) {
-        TossBillingChargeRequest request = new TossBillingChargeRequest(
+        TossPaymentsBillingChargeRequest request = new TossPaymentsBillingChargeRequest(
                 target.customerKey(), intent.amount(), intent.orderId(),
                 intent.orderName(), intent.customerEmail(), intent.customerName()
         );
         try {
-            TossPaymentResponse response = client.chargeBilling(
+            TossPaymentsPaymentResponse response = client.chargeBilling(
                     credentials, target.plainBillingKey(), request, intent.orderId()
             );
             return responseMapper.toApprovedOrUnknown(
@@ -246,7 +247,7 @@ public class TossPaymentsAdapter {
             return errorTranslator.toNetworkUnknown(
                     "billing charge", intent.orderId(), null, target.savedPaymentMethodId(), ex
             );
-        } catch (TossApiException ex) {
+        } catch (TossPaymentsApiException ex) {
             return handlePaymentException(
                     credentials, ex, intent.orderId(), null, intent.expectedAmount(), target.savedPaymentMethodId()
             );
@@ -254,11 +255,11 @@ public class TossPaymentsAdapter {
     }
 
     /**
-     * 결제 승인 API에서 발생한 {@link TossApiException}을 5xx 미확정 처리,
+     * 결제 승인 API에서 발생한 {@link TossPaymentsApiException}을 5xx 미확정 처리,
      * {@code ALREADY_PROCESSED_PAYMENT} 멱등 조회 또는 4xx 비즈니스 예외 번역으로 분기합니다.
      *
      * @param credentials 스토어별 PG API 동적 인증 정보
-     * @param ex 토스 API 예외
+     * @param ex 토스페이먼츠 API 예외
      * @param orderId 주문 번호
      * @param paymentKey PG 결제 키(없으면 {@code null})
      * @param expectedAmount 원장 기대 금액
@@ -266,13 +267,13 @@ public class TossPaymentsAdapter {
      * @return 미확정 또는 멱등 복구 결과
      */
     private PaymentExecutionResult handlePaymentException(
-            PgCredentials credentials, TossApiException ex, String orderId,
+            PgCredentials credentials, TossPaymentsApiException ex, String orderId,
             String paymentKey, Long expectedAmount, String savedPaymentMethodId
     ) {
         if (ex.is5xxServerError()) {
             return errorTranslator.toServerUnknown("payment", orderId, paymentKey, savedPaymentMethodId, ex);
         }
-        if (ex.matches(TossErrorCode.ALREADY_PROCESSED_PAYMENT)) {
+        if (ex.matches(TossPaymentsErrorCode.ALREADY_PROCESSED_PAYMENT)) {
             return queryByOrderId(credentials, orderId, paymentKey, expectedAmount, savedPaymentMethodId, false);
         }
         throw errorTranslator.translate4xx(ex, savedPaymentMethodId);
@@ -295,11 +296,11 @@ public class TossPaymentsAdapter {
     ) {
         String operation = returnNotFoundOn404 ? "reconciliation" : "idempotent order lookup";
         try {
-            TossPaymentResponse payment = client.getPaymentByOrderId(credentials, orderId);
+            TossPaymentsPaymentResponse payment = client.getPaymentByOrderId(credentials, orderId);
             return responseMapper.toQueriedResult(orderId, payment, expectedAmount, savedPaymentMethodId);
         } catch (ResourceAccessException ex) {
             return errorTranslator.toNetworkUnknown(operation, orderId, paymentKey, savedPaymentMethodId, ex);
-        } catch (TossApiException ex) {
+        } catch (TossPaymentsApiException ex) {
             if (returnNotFoundOn404 && ex.getHttpStatus().value() == 404) {
                 return PaymentExecutionResult.notFound(orderId);
             }

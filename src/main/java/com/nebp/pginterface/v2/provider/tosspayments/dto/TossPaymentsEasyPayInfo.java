@@ -10,7 +10,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * @param discountAmount 간편결제 즉시 할인 금액
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record TossEasyPayInfo(
+public record TossPaymentsEasyPayInfo(
         String provider,
         Long amount,
         Long discountAmount

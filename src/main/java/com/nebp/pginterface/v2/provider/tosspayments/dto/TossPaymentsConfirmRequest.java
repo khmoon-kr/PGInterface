@@ -11,7 +11,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * @param amount 승인 요청 결제 금액
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record TossConfirmRequest(
+public record TossPaymentsConfirmRequest(
         String paymentKey,
         String orderId,
         long amount

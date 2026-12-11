@@ -16,13 +16,13 @@ import java.time.OffsetDateTime;
  * @param card 카드 상세 정보(카드 등록 시)
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record TossBillingIssueResponse(
+public record TossPaymentsBillingIssueResponse(
         String billingKey,
         String customerKey,
         String method,
         OffsetDateTime authenticatedAt,
-        TossTransferInfo transfer,
-        TossCardInfo card
+        TossPaymentsTransferInfo transfer,
+        TossPaymentsCardInfo card
 ) {
 
     /**
@@ -32,7 +32,7 @@ public record TossBillingIssueResponse(
      */
     @Override
     public String toString() {
-        return "TossBillingIssueResponse["
+        return "TossPaymentsBillingIssueResponse["
                 + "billingKey=[MASKED]"
                 + ", customerKey=" + customerKey
                 + ", method=" + method

@@ -3,14 +3,14 @@ package com.nebp.pginterface.v2.provider.tosspayments.client;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nebp.pginterface.v2.core.domain.PgCredentials;
 import com.nebp.pginterface.v2.core.support.SensitiveDataMasker;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingChargeRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueResponse;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossCancelRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossConfirmRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossErrorResponse;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentResponse;
-import com.nebp.pginterface.v2.provider.tosspayments.exception.TossApiException;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingChargeRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingIssueRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingIssueResponse;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsCancelRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsConfirmRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsErrorResponse;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsPaymentResponse;
+import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsApiException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -32,7 +32,7 @@ import org.springframework.web.client.RestClient;
  * <p>멀티 스토어 환경에서 요청마다 전달받은 {@link PgCredentials}의 시크릿 키로 HTTP Basic
  * {@code Authorization} 헤더를 동적 설정하며, 일반결제 승인, 빌링키 발급, 빌링키 결제 승인,
  * 결제 취소, 주문 번호 기반 거래 조회, 경로 변수 검증, {@code Idempotency-Key} 헤더 부여 및
- * 오류 응답의 {@link TossApiException} 변환을 수행합니다.
+ * 오류 응답의 {@link TossPaymentsApiException} 변환을 수행합니다.
  */
 @Component("v2TossPaymentsClient")
 public class TossPaymentsClient {
@@ -63,11 +63,11 @@ public class TossPaymentsClient {
      * @param credentials 스토어별 PG API 동적 인증 정보
      * @param request 결제 승인 요청 DTO
      * @param idempotencyKey 멱등성 보장을 위한 {@code Idempotency-Key} 헤더 값(선택)
-     * @return 승인 결과 {@link TossPaymentResponse}
+     * @return 승인 결과 {@link TossPaymentsPaymentResponse}
      */
-    public TossPaymentResponse confirm(
+    public TossPaymentsPaymentResponse confirm(
             PgCredentials credentials,
-            TossConfirmRequest request,
+            TossPaymentsConfirmRequest request,
             String idempotencyKey
     ) {
         String secretKey = extractBasicAuthSecretKey(credentials);
@@ -78,7 +78,7 @@ public class TossPaymentsClient {
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
-                .body(TossPaymentResponse.class);
+                .body(TossPaymentsPaymentResponse.class);
     }
 
     /**
@@ -87,11 +87,11 @@ public class TossPaymentsClient {
      *
      * @param credentials 스토어별 PG API 동적 인증 정보
      * @param request 빌링키 발급 요청 DTO
-     * @return 발급된 빌링키 및 결제수단 상세 {@link TossBillingIssueResponse}
+     * @return 발급된 빌링키 및 결제수단 상세 {@link TossPaymentsBillingIssueResponse}
      */
-    public TossBillingIssueResponse issueBillingKey(
+    public TossPaymentsBillingIssueResponse issueBillingKey(
             PgCredentials credentials,
-            TossBillingIssueRequest request
+            TossPaymentsBillingIssueRequest request
     ) {
         String secretKey = extractBasicAuthSecretKey(credentials);
         Objects.requireNonNull(request, "request must not be null");
@@ -101,7 +101,7 @@ public class TossPaymentsClient {
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
-                .body(TossBillingIssueResponse.class);
+                .body(TossPaymentsBillingIssueResponse.class);
     }
 
     /**
@@ -111,12 +111,12 @@ public class TossPaymentsClient {
      * @param billingKey 복호화된 평문 빌링키(호출 전 경로 세그먼트 안전성 검증 수행)
      * @param request 빌링 결제 요청 DTO
      * @param idempotencyKey 멱등성 보장을 위한 {@code Idempotency-Key} 헤더 값(선택)
-     * @return 결제 승인 결과 {@link TossPaymentResponse}
+     * @return 결제 승인 결과 {@link TossPaymentsPaymentResponse}
      */
-    public TossPaymentResponse chargeBilling(
+    public TossPaymentsPaymentResponse chargeBilling(
             PgCredentials credentials,
             String billingKey,
-            TossBillingChargeRequest request,
+            TossPaymentsBillingChargeRequest request,
             String idempotencyKey
     ) {
         String secretKey = extractBasicAuthSecretKey(credentials);
@@ -128,7 +128,7 @@ public class TossPaymentsClient {
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
-                .body(TossPaymentResponse.class);
+                .body(TossPaymentsPaymentResponse.class);
     }
 
     /**
@@ -137,14 +137,14 @@ public class TossPaymentsClient {
      *
      * @param credentials 스토어별 PG API 동적 인증 정보
      * @param paymentKey 취소할 거래의 PG 결제 키(호출 전 경로 세그먼트 안전성 검증 수행)
-     * @param request 취소 사유 및 금액을 담은 {@link TossCancelRequest}
+     * @param request 취소 사유 및 금액을 담은 {@link TossPaymentsCancelRequest}
      * @param idempotencyKey 멱등성 보장을 위한 {@code Idempotency-Key} 헤더 값(선택)
-     * @return 취소 반영 결과 {@link TossPaymentResponse}
+     * @return 취소 반영 결과 {@link TossPaymentsPaymentResponse}
      */
-    public TossPaymentResponse cancel(
+    public TossPaymentsPaymentResponse cancel(
             PgCredentials credentials,
             String paymentKey,
-            TossCancelRequest request,
+            TossPaymentsCancelRequest request,
             String idempotencyKey
     ) {
         String secretKey = extractBasicAuthSecretKey(credentials);
@@ -156,7 +156,7 @@ public class TossPaymentsClient {
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
-                .body(TossPaymentResponse.class);
+                .body(TossPaymentsPaymentResponse.class);
     }
 
     /**
@@ -165,9 +165,9 @@ public class TossPaymentsClient {
      *
      * @param credentials 스토어별 PG API 동적 인증 정보
      * @param orderId 조회할 주문 번호(호출 전 경로 세그먼트 안전성 검증 수행)
-     * @return 조회된 거래 상태 {@link TossPaymentResponse}
+     * @return 조회된 거래 상태 {@link TossPaymentsPaymentResponse}
      */
-    public TossPaymentResponse getPaymentByOrderId(PgCredentials credentials, String orderId) {
+    public TossPaymentsPaymentResponse getPaymentByOrderId(PgCredentials credentials, String orderId) {
         String secretKey = extractBasicAuthSecretKey(credentials);
         requireSafePathSegment(orderId, "orderId");
         return restClient.get()
@@ -175,7 +175,7 @@ public class TossPaymentsClient {
                 .headers(headers -> applyHeaders(headers, secretKey, null))
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
-                .body(TossPaymentResponse.class);
+                .body(TossPaymentsPaymentResponse.class);
     }
 
     /**
@@ -238,8 +238,8 @@ public class TossPaymentsClient {
     }
 
     /**
-     * HTTP 오류 응답 본문을 {@link TossErrorResponse}로 파싱하거나 민감정보를 마스킹한 뒤
-     * {@link TossApiException}으로 변환해 발생시킵니다.
+     * HTTP 오류 응답 본문을 {@link TossPaymentsErrorResponse}로 파싱하거나 민감정보를 마스킹한 뒤
+     * {@link TossPaymentsApiException}으로 변환해 발생시킵니다.
      *
      * @param request 실패한 HTTP 요청
      * @param response PG 오류 응답
@@ -255,7 +255,8 @@ public class TossPaymentsClient {
 
         if (bodyBytes.length > 0) {
             try {
-                TossErrorResponse errorResponse = objectMapper.readValue(bodyBytes, TossErrorResponse.class);
+                TossPaymentsErrorResponse errorResponse =
+                        objectMapper.readValue(bodyBytes, TossPaymentsErrorResponse.class);
                 if (errorResponse != null) {
                     if (StringUtils.hasText(errorResponse.code())) {
                         errorCode = errorResponse.code();
@@ -272,6 +273,6 @@ public class TossPaymentsClient {
             }
         }
 
-        throw new TossApiException(status, errorCode, errorMessage);
+        throw new TossPaymentsApiException(status, errorCode, errorMessage);
     }
 }

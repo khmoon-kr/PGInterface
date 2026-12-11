@@ -22,12 +22,14 @@
   - `com.nebp.pginterface.v2.core.*`: PG 독립 공통 도메인, 포트, 예외, 암복호화, 마스킹 유틸리티
   - `com.nebp.pginterface.v2.provider.<pg>.*`: 특정 PG사 전용 설정, HTTP 클라이언트, DTO, 어댑터
 - **의존성 단방향 원칙**: `v2.core`는 절대로 `v2.provider.*`를 import하거나 특정 PG DTO를 Public 반환 타입에 노출하지 않는다(`PaymentExecutionResult.rawResponseAs(Class<T>)`, `PaymentMethodType` 인터페이스 패턴 사용).
-- **결제수단 확장 구조**: `v2.core.domain.PaymentMethodType` 인터페이스로 코어를 PG로부터 분리하고, 각 공급사(`v2.provider.<pg>.domain`)가 자체 결제수단 열거형(예: `TossPaymentMethodType`)을 구현한다.
+- **결제수단 확장 구조**: `v2.core.domain.PaymentMethodType` 인터페이스로 코어를 PG로부터 분리하고, 각 공급사(`v2.provider.<pg>.domain`)가 자체 결제수단 열거형(예: `TossPaymentsMethodType`)을 구현한다.
 - **레거시 공존 (`v2*` 네임스페이스 격리)**:
   - 사내 레거시(`com.nebp.pginterface.tosspayments.*`)와 동일 Spring 컨텍스트에 공존하므로, 모든 `@Configuration`, `@Bean`, `@Component`, `@Service`에는 반드시 **`"v2..."`로 시작하는 명시적 Bean 이름**을 지정한다.
   - 설정 프로퍼티는 `nebp.pg.v2.*` prefix만 사용한다.
   - 영속화·암호화 등 인프라 확장 포트(`BillingKeyCrypto`, `SavedPaymentMethodPort`)는 `@ConditionalOnMissingBean`으로 등록해 호스트 앱의 JPA/KMS Bean으로 즉시 대체할 수 있게 한다.
-- **클래스명 네이밍 원칙**: 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2PgCoreConfig` 금지 → `PgCoreConfig` 사용, `PgArchitectureTest` 자동 검증). 단, 레거시 충돌 방지를 위한 Spring Bean 이름(`"v2..."`)과 설정 prefix(`nebp.pg.v2.*`)는 유지한다.
+- **클래스명 네이밍 원칙**:
+  - 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2PgCoreConfig` 금지 → `PgCoreConfig` 사용, `PgArchitectureTest` 자동 검증). 단, 레거시 충돌 방지를 위한 Spring Bean 이름(`"v2..."`)과 설정 prefix(`nebp.pg.v2.*`)는 유지한다.
+  - `v2.provider.tosspayments.*` 패키지의 모든 최상위 타입은 약칭 `Toss`가 아닌 **`TossPayments` 접두사로 통일**해 PG사 **TossPayments(토스페이먼츠)** 와 간편결제 수단 **TossPay(토스페이, `TOSSPAY`)** 를 명확히 구분한다(`PgArchitectureTest` 자동 검증).
 - **단일 책임 원칙(SRP) 및 복잡도 제한**: 하나의 클래스나 메서드가 여러 책임(오케스트레이션, 입력 검증, 영속화, 응답 매핑, 예외 번역 등)을 동시에 갖지 않도록 협력 클래스·메서드로 분리한다. 프로덕션 소스는 파일당 최대 320줄, 클래스당 메서드·생성자 최대 12개, 메서드 본문 최대 45줄, McCabe 순환 복잡도(Cyclomatic Complexity) 최대 10 이하를 유지한다(`CodeComplexityTest` 자동 검증).
 
 ---
@@ -108,7 +110,7 @@
 코드 변경 및 병합 전 아래 항목을 확인하고, 전체 테스트·문서화·복잡도·아키텍처 검증(`PgArchitectureTest`, `SourceDocumentationTest`, `CodeComplexityTest`, `javadoc`)을 통과해야 한다.
 
 1. `src/main`이 `spring-boot-starter-web`이나 `application.yml`, `@SpringBootApplication`을 포함하지 않는가?
-2. `v2.core`가 `v2.provider.*`를 참조하지 않으며, 클래스명에 `V2`가 포함되지 않는가? (`PgArchitectureTest` 자동 검증)
+2. `v2.core`가 `v2.provider.*`를 참조하지 않으며, 클래스명에 `V2`가 포함되지 않고 `provider.tosspayments` 타입이 `TossPayments*`로 통일되었는가? (`PgArchitectureTest` 자동 검증)
 3. 모든 Spring Bean이 `"v2..."` 명시적 이름과 `nebp.pg.v2.*` 프로퍼티를 사용하는가? (`PgArchitectureTest` 자동 검증)
 4. `RestTemplate`, `WebClient`, `FeignClient`가 전혀 사용되지 않았는가? (`PgArchitectureTest` 자동 검증)
 5. 모든 `provider..dto` 클래스가 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`인가? (`PgArchitectureTest` 자동 검증)

@@ -105,6 +105,17 @@ class PgArchitectureTest {
                     .should(havePrefixStartingWithNebpPgV2());
 
     /**
+     * 토스페이먼츠(PG사)와 토스페이(결제수단)를 명확히 구분하고 네이밍을 통일하기 위해
+     * {@code v2.provider.tosspayments..} 패키지의 모든 최상위 타입 이름이 {@code TossPayments}로
+     * 시작하는지 검증합니다.
+     */
+    @ArchTest
+    static final ArchRule tossPaymentsProviderTypesMustStartWithTossPayments =
+            classes().that().resideInAPackage("..v2.provider.tosspayments..")
+                    .and(topLevelClasses())
+                    .should().haveSimpleNameStartingWith("TossPayments");
+
+    /**
      * 중첩 클래스, 합성 클래스 및 {@code package-info}를 제외한 최상위 소스 타입만 선별하는
      * 조건자를 반환합니다.
      *

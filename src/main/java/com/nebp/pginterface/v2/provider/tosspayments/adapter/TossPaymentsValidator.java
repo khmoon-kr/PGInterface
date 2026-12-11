@@ -6,7 +6,7 @@ import com.nebp.pginterface.v2.core.domain.PgCredentials;
 import com.nebp.pginterface.v2.core.exception.PaymentAmountMismatchException;
 import com.nebp.pginterface.v2.core.exception.PaymentErrorAction;
 import com.nebp.pginterface.v2.core.exception.PgBusinessException;
-import com.nebp.pginterface.v2.provider.tosspayments.domain.TossPaymentMethodType;
+import com.nebp.pginterface.v2.provider.tosspayments.domain.TossPaymentsMethodType;
 import java.util.Objects;
 import org.springframework.util.StringUtils;
 
@@ -14,7 +14,7 @@ import org.springframework.util.StringUtils;
  * 토스페이먼츠 어댑터 실행 전 인증 정보, 결제 의도 커맨드, 지원 결제수단, 취소 입력값 및
  * 원장 금액 일치 여부를 사전 검증하는 단일 책임 검증기입니다.
  */
-final class TossPaymentValidator {
+final class TossPaymentsValidator {
 
     /**
      * 요청 앞단에서 전달된 스토어별 {@link PgCredentials}가 {@code null}이 아니며
@@ -37,18 +37,18 @@ final class TossPaymentValidator {
         Objects.requireNonNull(intent, "intent must not be null");
         Objects.requireNonNull(intent.methodType(), "methodType must not be null");
         Objects.requireNonNull(intent.mode(), "mode must not be null");
-        requireTossMethod(intent.methodType());
+        requireTossPaymentsMethod(intent.methodType());
     }
 
     /**
-     * 전달된 {@link PaymentMethodType}이 토스페이먼츠 전용 {@link TossPaymentMethodType}인지 확인해 반환합니다.
+     * 전달된 {@link PaymentMethodType}이 토스페이먼츠 전용 {@link TossPaymentsMethodType}인지 확인해 반환합니다.
      *
      * @param methodType 코어 결제수단 유형
-     * @return 검증된 {@link TossPaymentMethodType}
+     * @return 검증된 {@link TossPaymentsMethodType}
      */
-    TossPaymentMethodType requireTossMethod(PaymentMethodType methodType) {
-        if (methodType instanceof TossPaymentMethodType tossMethod) {
-            return tossMethod;
+    TossPaymentsMethodType requireTossPaymentsMethod(PaymentMethodType methodType) {
+        if (methodType instanceof TossPaymentsMethodType tossPaymentsMethod) {
+            return tossPaymentsMethod;
         }
         throw new PgBusinessException(
                 "UNSUPPORTED_PAYMENT_METHOD",
@@ -59,23 +59,24 @@ final class TossPaymentValidator {
     }
 
     /**
-     * 빌링키 발급 및 저장 수단 결제 플로우가 {@link TossPaymentMethodType#supportsBilling()}를 지원하는
+     * 빌링키 발급 및 저장 수단 결제 플로우가 {@link TossPaymentsMethodType#supportsBilling()}를 지원하는
      * 결제수단(예: {@code QUICK_TRANSFER})에 대해서만 요청되었는지 검증합니다.
      *
      * @param methodType 검증할 결제수단 유형
-     * @return 빌링 지원이 확인된 {@link TossPaymentMethodType}
+     * @return 빌링 지원이 확인된 {@link TossPaymentsMethodType}
      */
-    TossPaymentMethodType requireBillingCapableMethod(PaymentMethodType methodType) {
-        TossPaymentMethodType tossMethod = requireTossMethod(methodType);
-        if (!tossMethod.supportsBilling()) {
+    TossPaymentsMethodType requireBillingCapableMethod(PaymentMethodType methodType) {
+        TossPaymentsMethodType tossPaymentsMethod = requireTossPaymentsMethod(methodType);
+        if (!tossPaymentsMethod.supportsBilling()) {
             throw new PgBusinessException(
                     "UNSUPPORTED_BILLING_METHOD",
-                    "Billing registration and saved-method charging are not supported for " + tossMethod.code(),
+                    "Billing registration and saved-method charging are not supported for "
+                            + tossPaymentsMethod.code(),
                     false,
                     PaymentErrorAction.NONE
             );
         }
-        return tossMethod;
+        return tossPaymentsMethod;
     }
 
     /**
