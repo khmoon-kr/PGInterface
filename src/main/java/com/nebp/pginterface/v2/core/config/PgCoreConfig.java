@@ -10,11 +10,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration("v2PgCoreConfig")
-public class V2PgCoreConfig {
+public class PgCoreConfig {
 
     @Bean("v2BillingKeyCrypto")
     @ConditionalOnMissingBean(BillingKeyCrypto.class)
-    public BillingKeyCrypto v2BillingKeyCrypto(
+    public BillingKeyCrypto billingKeyCrypto(
             @Value("${nebp.pg.v2.security.encryption-key:${nebp.pg.v2.tosspayments.encryption-key:}}")
             String encryptionKey
     ) {
@@ -23,7 +23,7 @@ public class V2PgCoreConfig {
 
     @Bean("v2SavedPaymentMethodPort")
     @ConditionalOnMissingBean(SavedPaymentMethodPort.class)
-    public SavedPaymentMethodPort v2SavedPaymentMethodPort() {
+    public SavedPaymentMethodPort savedPaymentMethodPort() {
         return new InMemorySavedPaymentMethodRepository();
     }
 }

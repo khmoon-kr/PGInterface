@@ -18,9 +18,9 @@ import org.springframework.web.client.RestClient;
 
 @SpringBootTest(classes = {
         TestPgInterfaceApplication.class,
-        V2ContextCoexistenceTest.SimulatedLegacyBeansConfig.class
+        PgContextCoexistenceTest.SimulatedLegacyBeansConfig.class
 })
-class V2ContextCoexistenceTest {
+class PgContextCoexistenceTest {
 
     @TestConfiguration
     static class SimulatedLegacyBeansConfig {

@@ -25,7 +25,13 @@ import org.springframework.stereotype.Service;
         packages = "com.nebp.pginterface.v2",
         importOptions = ImportOption.DoNotIncludeTests.class
 )
-class V2ArchitectureTest {
+class PgArchitectureTest {
+
+    @ArchTest
+    static final ArchRule classNamesMustNotContainV2 =
+            classes().that().resideInAPackage("com.nebp.pginterface.v2..")
+                    .should().haveSimpleNameNotContaining("V2")
+                    .andShould().haveSimpleNameNotContaining("v2");
 
     @ArchTest
     static final ArchRule coreMustNotDependOnProviders =
