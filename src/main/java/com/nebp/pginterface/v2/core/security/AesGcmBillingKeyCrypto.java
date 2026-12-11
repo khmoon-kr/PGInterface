@@ -35,7 +35,7 @@ public class AesGcmBillingKeyCrypto implements BillingKeyCrypto {
     public AesGcmBillingKeyCrypto(String base64EncryptionKey) {
         if (!StringUtils.hasText(base64EncryptionKey)) {
             throw new IllegalStateException(
-                    "nebp.pg.v2.security.encryption-key (or nebp.pg.v2.tosspayments.encryption-key) must be configured for billingKey encryption"
+                    "nebp.pg.v2.security.encryption-key must be configured for billingKey encryption"
             );
         }
         byte[] keyBytes = Base64.getDecoder().decode(base64EncryptionKey);

@@ -17,7 +17,7 @@ public final class SensitiveDataMasker {
     private static final Pattern BILLING_URI_PATTERN =
             Pattern.compile("(/v1/billing/)(?!authorizations(?:/|$))([^/?#]+)");
     private static final Pattern SENSITIVE_JSON_FIELD_PATTERN =
-            Pattern.compile("\"(billingKey|secretKey|authKey)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"");
+            Pattern.compile("\"(billingKey|secretKey|clientKey|authKey)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"");
 
     /**
      * 유틸리티 클래스의 인스턴스화를 방지하는 private 생성자입니다.
@@ -61,7 +61,7 @@ public final class SensitiveDataMasker {
     }
 
     /**
-     * JSON 문자열 내 {@code billingKey}, {@code secretKey}, {@code authKey} 필드 값을
+     * JSON 문자열 내 {@code billingKey}, {@code secretKey}, {@code clientKey}, {@code authKey} 필드 값을
      * {@code [MASKED]}로 치환합니다.
      *
      * @param body 원본 JSON 본문 문자열
