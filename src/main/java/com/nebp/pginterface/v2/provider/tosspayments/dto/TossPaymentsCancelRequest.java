@@ -15,7 +15,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record TossCancelRequest(
+public record TossPaymentsCancelRequest(
         String cancelReason,
         Long cancelAmount
 ) {
@@ -24,10 +24,10 @@ public record TossCancelRequest(
      * 취소 금액 필드를 비워 전액 취소를 요청하는 DTO를 생성합니다.
      *
      * @param cancelReason 취소 사유
-     * @return 전액 취소용 {@link TossCancelRequest}
+     * @return 전액 취소용 {@link TossPaymentsCancelRequest}
      */
-    public static TossCancelRequest fullCancel(String cancelReason) {
-        return new TossCancelRequest(cancelReason, null);
+    public static TossPaymentsCancelRequest fullCancel(String cancelReason) {
+        return new TossPaymentsCancelRequest(cancelReason, null);
     }
 
     /**
@@ -35,9 +35,9 @@ public record TossCancelRequest(
      *
      * @param cancelReason 취소 사유
      * @param cancelAmount 부분 취소 금액
-     * @return 부분 취소용 {@link TossCancelRequest}
+     * @return 부분 취소용 {@link TossPaymentsCancelRequest}
      */
-    public static TossCancelRequest partialCancel(String cancelReason, long cancelAmount) {
-        return new TossCancelRequest(cancelReason, cancelAmount);
+    public static TossPaymentsCancelRequest partialCancel(String cancelReason, long cancelAmount) {
+        return new TossPaymentsCancelRequest(cancelReason, cancelAmount);
     }
 }

@@ -5,8 +5,8 @@
  * 오케스트레이션하는 어댑터 패키지입니다.
  *
  * <p>단일 책임 원칙(SRP)에 따라 {@code TossPaymentsAdapter}(상위 플로우 조율),
- * {@code TossPaymentValidator}(입력·수단·금액 검증), {@code TossBillingKeyManager}(빌링키 암복호화·저장 관리),
- * {@code TossPaymentResponseMapper}(사후 금액 검증 및 결과 매핑),
- * {@code TossPaymentErrorTranslator}(오류 번역 및 수단 비활성화)로 책임을 분리했습니다.
+ * {@code TossPaymentsValidator}(입력·수단·금액 검증), {@code TossPaymentsBillingKeyManager}(빌링키 암복호화·저장 관리),
+ * {@code TossPaymentsResponseMapper}(사후 금액 검증 및 결과 매핑),
+ * {@code TossPaymentsErrorTranslator}(오류 번역 및 수단 비활성화)로 책임을 분리했습니다.
  */
 package com.nebp.pginterface.v2.provider.tosspayments.adapter;

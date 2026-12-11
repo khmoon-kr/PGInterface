@@ -16,11 +16,11 @@
 - `support.SensitiveDataMasker`: `Authorization` 헤더, `/v1/billing/[MASKED]` 경로, JSON 내 민감 필드 마스킹
 
 ### 2. 토스페이먼츠 공급사 계층 (`com.nebp.pginterface.v2.provider.tosspayments`)
-- `domain`: `TossPaymentMethodType` (`TOSSPAY`, `QUICK_TRANSFER` 및 빌링 지원 여부 정의)
+- `domain`: `TossPaymentsMethodType` (`TOSSPAY`, `QUICK_TRANSFER` 및 빌링 지원 여부 정의)
 - `config`: `TossPaymentsProperties` (`nebp.pg.v2.tosspayments` 공통 URL·타임아웃), `TossPaymentsRestClientConfig` (`v2TossPaymentsRestClient` 전용 빌드), `TossPaymentsLoggingInterceptor`
 - `client.TossPaymentsClient` (`v2TossPaymentsClient`): 요청별 `PgCredentials` 기반 Basic 인증 주입 및 `confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`
-- `adapter.TossPaymentsAdapter` (`v2TossPaymentsAdapter`): 단일 책임 협력 클래스(`TossPaymentValidator`, `TossBillingKeyManager`, `TossPaymentResponseMapper`, `TossPaymentErrorTranslator`) 조합 및 실행 모드/멱등 복구 조율
-- `dto` / `exception`: `@JsonIgnoreProperties(ignoreUnknown = true)` DTO 및 `TossApiException`, `TossErrorCode`
+- `adapter.TossPaymentsAdapter` (`v2TossPaymentsAdapter`): 단일 책임 협력 클래스(`TossPaymentsValidator`, `TossPaymentsBillingKeyManager`, `TossPaymentsResponseMapper`, `TossPaymentsErrorTranslator`) 조합 및 실행 모드/멱등 복구 조율
+- `dto` / `exception`: `@JsonIgnoreProperties(ignoreUnknown = true)` DTO 및 `TossPaymentsApiException`, `TossPaymentsErrorCode`
 
 ## 사내 프로젝트 적용 방법
 
@@ -56,7 +56,7 @@ PgCredentials storeCredentials = PgCredentials.ofSecretKey(storeSecretKey);
 
 PaymentExecutionResult result = tossPaymentsAdapter.execute(
         storeCredentials,
-        PaymentIntentCommand.payNow(TossPaymentMethodType.TOSSPAY, paymentKey, orderId, expectedAmount, amount)
+        PaymentIntentCommand.payNow(TossPaymentsMethodType.TOSSPAY, paymentKey, orderId, expectedAmount, amount)
 );
 ```
 

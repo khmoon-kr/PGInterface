@@ -7,7 +7,7 @@ import java.util.Optional;
  * 토스페이먼츠 API 연동에서 분기 처리(멱등 조회, 수단 비활성화, 재시도 평가 등)가 필요한
  * 주요 에러 코드를 정의하는 열거형입니다.
  */
-public enum TossErrorCode {
+public enum TossPaymentsErrorCode {
     /** 이미 동일 주문 또는 결제 키로 처리된 결제 요청 */
     ALREADY_PROCESSED_PAYMENT,
     /** 결제수단 제공사(카드사·은행·간편결제사) 측 일시적 오류 */
@@ -26,12 +26,12 @@ public enum TossErrorCode {
     NOT_CANCELABLE_PAYMENT;
 
     /**
-     * 원시 에러 코드 문자열에 해당하는 {@link TossErrorCode} 열거 상수를 조회합니다.
+     * 원시 에러 코드 문자열에 해당하는 {@link TossPaymentsErrorCode} 열거 상수를 조회합니다.
      *
      * @param code 토스페이먼츠 에러 코드 문자열
-     * @return 매칭되는 {@link TossErrorCode}의 {@link Optional}, 미정의 코드이면 빈 {@link Optional}
+     * @return 매칭되는 {@link TossPaymentsErrorCode}의 {@link Optional}, 미정의 코드이면 빈 {@link Optional}
      */
-    public static Optional<TossErrorCode> fromCode(String code) {
+    public static Optional<TossPaymentsErrorCode> fromCode(String code) {
         if (code == null || code.isBlank()) {
             return Optional.empty();
         }

@@ -11,13 +11,13 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import com.nebp.pginterface.v2.core.domain.PgCredentials;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsRestClientConfig;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingChargeRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueResponse;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossCancelRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossConfirmRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentResponse;
-import com.nebp.pginterface.v2.provider.tosspayments.exception.TossApiException;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingChargeRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingIssueRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingIssueResponse;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsCancelRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsConfirmRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsPaymentResponse;
+import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsApiException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
@@ -100,9 +100,9 @@ class TossPaymentsClientTest {
                 .andExpect(jsonPath("$.amount").value(15000))
                 .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
 
-        TossPaymentResponse response = client.confirm(
+        TossPaymentsPaymentResponse response = client.confirm(
                 DEFAULT_CREDENTIALS,
-                new TossConfirmRequest("tviva20261210123456ABC", "ORD-20261210-0001", 15000L),
+                new TossPaymentsConfirmRequest("tviva20261210123456ABC", "ORD-20261210-0001", 15000L),
                 "ORD-20261210-0001"
         );
 
@@ -143,9 +143,9 @@ class TossPaymentsClientTest {
                 .andExpect(header(HttpHeaders.AUTHORIZATION, EXPECTED_BASIC_AUTH))
                 .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
 
-        TossPaymentResponse response = client.confirm(
+        TossPaymentsPaymentResponse response = client.confirm(
                 DEFAULT_CREDENTIALS,
-                new TossConfirmRequest("tviva20261210QUICK01", "ORD-20261210-0002", 25000L),
+                new TossPaymentsConfirmRequest("tviva20261210QUICK01", "ORD-20261210-0002", 25000L),
                 "ORD-20261210-0002"
         );
 
@@ -183,9 +183,9 @@ class TossPaymentsClientTest {
                 .andExpect(jsonPath("$.customerKey").value("CUST-EBP-98765"))
                 .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
 
-        TossBillingIssueResponse response = client.issueBillingKey(
+        TossPaymentsBillingIssueResponse response = client.issueBillingKey(
                 DEFAULT_CREDENTIALS,
-                new TossBillingIssueRequest("auth_key_from_callback", "CUST-EBP-98765")
+                new TossPaymentsBillingIssueRequest("auth_key_from_callback", "CUST-EBP-98765")
         );
 
         server.verify();
@@ -229,10 +229,10 @@ class TossPaymentsClientTest {
                 .andExpect(jsonPath("$.orderName").value("정기 구독 결제"))
                 .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
 
-        TossPaymentResponse response = client.chargeBilling(
+        TossPaymentsPaymentResponse response = client.chargeBilling(
                 DEFAULT_CREDENTIALS,
                 "billing_key_secret_value",
-                new TossBillingChargeRequest(
+                new TossPaymentsBillingChargeRequest(
                         "CUST-EBP-98765",
                         15000L,
                         "ORD-20261210-0003",
@@ -285,10 +285,10 @@ class TossPaymentsClientTest {
                 .andExpect(jsonPath("$.cancelAmount").doesNotExist())
                 .andRespond(withSuccess(fullCancelJson, MediaType.APPLICATION_JSON));
 
-        TossPaymentResponse fullResponse = client.cancel(
+        TossPaymentsPaymentResponse fullResponse = client.cancel(
                 DEFAULT_CREDENTIALS,
                 "tviva20261210123456ABC",
-                TossCancelRequest.fullCancel("고객 요청 취소"),
+                TossPaymentsCancelRequest.fullCancel("고객 요청 취소"),
                 "CANCEL-REQ-1"
         );
 
@@ -326,10 +326,10 @@ class TossPaymentsClientTest {
                 .andExpect(jsonPath("$.cancelAmount").value(5000))
                 .andRespond(withSuccess(partialCancelJson, MediaType.APPLICATION_JSON));
 
-        TossPaymentResponse partialResponse = client.cancel(
+        TossPaymentsPaymentResponse partialResponse = client.cancel(
                 DEFAULT_CREDENTIALS,
                 "tviva20261210123456ABC",
-                TossCancelRequest.partialCancel("부분 환불", 5000L),
+                TossPaymentsCancelRequest.partialCancel("부분 환불", 5000L),
                 "CANCEL-REQ-2"
         );
 
@@ -360,7 +360,7 @@ class TossPaymentsClientTest {
                 .andExpect(header(HttpHeaders.AUTHORIZATION, EXPECTED_BASIC_AUTH))
                 .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
 
-        TossPaymentResponse response = client.getPaymentByOrderId(DEFAULT_CREDENTIALS, "ORD-20261210-0001");
+        TossPaymentsPaymentResponse response = client.getPaymentByOrderId(DEFAULT_CREDENTIALS, "ORD-20261210-0001");
 
         server.verify();
         assertThat(response.orderId()).isEqualTo("ORD-20261210-0001");
@@ -368,11 +368,11 @@ class TossPaymentsClientTest {
     }
 
     /**
-     * HTTP 4xx 및 5xx 오류 응답 본문이 {@link TossApiException}의 상태·에러코드·메시지로
+     * HTTP 4xx 및 5xx 오류 응답 본문이 {@link TossPaymentsApiException}의 상태·에러코드·메시지로
      * 정확히 변환되는지 검증합니다.
      */
     @Test
-    void errorResponse4xxAnd5xxParseIntoTossApiException() {
+    void errorResponse4xxAnd5xxParseIntoTossPaymentsApiException() {
         String error400 = """
                 {
                   "code": "INVALID_REQUEST",
@@ -388,12 +388,12 @@ class TossPaymentsClientTest {
 
         assertThatThrownBy(() -> client.confirm(
                 DEFAULT_CREDENTIALS,
-                new TossConfirmRequest("pk", "ord", 1000L),
+                new TossPaymentsConfirmRequest("pk", "ord", 1000L),
                 "ord"
         ))
-                .isInstanceOf(TossApiException.class)
+                .isInstanceOf(TossPaymentsApiException.class)
                 .satisfies(ex -> {
-                    TossApiException apiEx = (TossApiException) ex;
+                    TossPaymentsApiException apiEx = (TossPaymentsApiException) ex;
                     assertThat(apiEx.getHttpStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
                     assertThat(apiEx.is4xxClientError()).isTrue();
                     assertThat(apiEx.is5xxServerError()).isFalse();
@@ -419,12 +419,12 @@ class TossPaymentsClientTest {
 
         assertThatThrownBy(() -> client.confirm(
                 DEFAULT_CREDENTIALS,
-                new TossConfirmRequest("pk", "ord", 1000L),
+                new TossPaymentsConfirmRequest("pk", "ord", 1000L),
                 "ord"
         ))
-                .isInstanceOf(TossApiException.class)
+                .isInstanceOf(TossPaymentsApiException.class)
                 .satisfies(ex -> {
-                    TossApiException apiEx = (TossApiException) ex;
+                    TossPaymentsApiException apiEx = (TossPaymentsApiException) ex;
                     assertThat(apiEx.getHttpStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
                     assertThat(apiEx.is5xxServerError()).isTrue();
                     assertThat(apiEx.getErrorCode()).isEqualTo("PROVIDER_ERROR");
@@ -446,7 +446,7 @@ class TossPaymentsClientTest {
         assertThatThrownBy(() -> client.cancel(
                 DEFAULT_CREDENTIALS,
                 "pk/../../x",
-                TossCancelRequest.fullCancel("reason"),
+                TossPaymentsCancelRequest.fullCancel("reason"),
                 "idemp"
         ))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -454,7 +454,7 @@ class TossPaymentsClientTest {
         assertThatThrownBy(() -> client.chargeBilling(
                 DEFAULT_CREDENTIALS,
                 "   ",
-                new TossBillingChargeRequest("CUST-1", 1000L, "ORD-1", "상품", null, null),
+                new TossPaymentsBillingChargeRequest("CUST-1", 1000L, "ORD-1", "상품", null, null),
                 "idemp"
         ))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -500,9 +500,9 @@ class TossPaymentsClientTest {
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Basic " + storeAEncoded))
                 .andRespond(withSuccess(okStoreA, MediaType.APPLICATION_JSON));
 
-        TossPaymentResponse responseA = client.confirm(
+        TossPaymentsPaymentResponse responseA = client.confirm(
                 PgCredentials.ofSecretKey(storeASecret),
-                new TossConfirmRequest("pk_store_a", "ORD-STORE-A", 10000L),
+                new TossPaymentsConfirmRequest("pk_store_a", "ORD-STORE-A", 10000L),
                 "ORD-STORE-A"
         );
         server.verify();
@@ -515,9 +515,9 @@ class TossPaymentsClientTest {
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Basic " + storeBEncoded))
                 .andRespond(withSuccess(okStoreB, MediaType.APPLICATION_JSON));
 
-        TossPaymentResponse responseB = client.confirm(
+        TossPaymentsPaymentResponse responseB = client.confirm(
                 PgCredentials.ofSecretKey(storeBSecret),
-                new TossConfirmRequest("pk_store_b", "ORD-STORE-B", 20000L),
+                new TossPaymentsConfirmRequest("pk_store_b", "ORD-STORE-B", 20000L),
                 "ORD-STORE-B"
         );
         server.verify();
@@ -539,7 +539,7 @@ class TossPaymentsClientTest {
     void invalidOrNullCredentialsRejectedBeforeHttpCall() {
         assertThatThrownBy(() -> client.confirm(
                 null,
-                new TossConfirmRequest("pk", "ord", 1000L),
+                new TossPaymentsConfirmRequest("pk", "ord", 1000L),
                 "ord"
         )).isInstanceOf(NullPointerException.class);
 

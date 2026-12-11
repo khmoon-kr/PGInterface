@@ -6,8 +6,8 @@ import com.nebp.pginterface.v2.core.domain.SavedPaymentMethodStatus;
 import com.nebp.pginterface.v2.core.exception.PaymentErrorAction;
 import com.nebp.pginterface.v2.core.exception.PgBusinessException;
 import com.nebp.pginterface.v2.core.support.SensitiveDataMasker;
-import com.nebp.pginterface.v2.provider.tosspayments.exception.TossApiException;
-import com.nebp.pginterface.v2.provider.tosspayments.exception.TossErrorCode;
+import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsApiException;
+import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsErrorCode;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.ResourceAccessException;
 
@@ -16,7 +16,7 @@ import org.springframework.web.client.ResourceAccessException;
  * 마스킹된 미확정({@code UNKNOWN}) 결과 또는 도메인 비즈니스 예외({@link PgBusinessException})로
  * 번역하고, 빌링키 무효·삭제 오류 시 저장 수단 상태를 {@code INACTIVE}로 전환하는 단일 책임 클래스입니다.
  */
-final class TossPaymentErrorTranslator {
+final class TossPaymentsErrorTranslator {
 
     private final SavedPaymentMethodPort savedPaymentMethodPort;
 
@@ -25,7 +25,7 @@ final class TossPaymentErrorTranslator {
      *
      * @param savedPaymentMethodPort 저장 결제수단 영속화 포트
      */
-    TossPaymentErrorTranslator(SavedPaymentMethodPort savedPaymentMethodPort) {
+    TossPaymentsErrorTranslator(SavedPaymentMethodPort savedPaymentMethodPort) {
         this.savedPaymentMethodPort = savedPaymentMethodPort;
     }
 
@@ -63,7 +63,7 @@ final class TossPaymentErrorTranslator {
      * @param orderId 주문 번호
      * @param paymentKey PG 결제 키(없으면 {@code null})
      * @param savedPaymentMethodId 저장 결제수단 ID(없으면 {@code null})
-     * @param ex 발생한 {@link TossApiException}
+     * @param ex 발생한 {@link TossPaymentsApiException}
      * @return {@code UNKNOWN} 상태의 {@link PaymentExecutionResult}
      */
     PaymentExecutionResult toServerUnknown(
@@ -71,7 +71,7 @@ final class TossPaymentErrorTranslator {
             String orderId,
             String paymentKey,
             String savedPaymentMethodId,
-            TossApiException ex
+            TossPaymentsApiException ex
     ) {
         String reason = "PG 5xx error during " + operation + " [" + ex.getHttpStatus().value() + "] "
                 + ex.getErrorCode() + ": " + SensitiveDataMasker.maskFreeText(ex.getErrorMessage());
@@ -79,15 +79,15 @@ final class TossPaymentErrorTranslator {
     }
 
     /**
-     * {@code 4xx} {@link TossApiException}을 {@link TossErrorCode} 정의에 따라 재시도 여부와
+     * {@code 4xx} {@link TossPaymentsApiException}을 {@link TossPaymentsErrorCode} 정의에 따라 재시도 여부와
      * 후속 조치가 설정된 {@link PgBusinessException}으로 번역합니다.
      *
-     * @param ex 토스 API 4xx 예외
+     * @param ex 토스페이먼츠 API 4xx 예외
      * @param savedPaymentMethodId 비활성화 대상 저장 결제수단 ID(없으면 {@code null})
      * @return 번역된 {@link PgBusinessException}
      */
-    PgBusinessException translate4xx(TossApiException ex, String savedPaymentMethodId) {
-        TossErrorCode matched = TossErrorCode.fromCode(ex.getErrorCode()).orElse(null);
+    PgBusinessException translate4xx(TossPaymentsApiException ex, String savedPaymentMethodId) {
+        TossPaymentsErrorCode matched = TossPaymentsErrorCode.fromCode(ex.getErrorCode()).orElse(null);
         if (matched == null) {
             return new PgBusinessException(
                     ex.getErrorCode(),
@@ -136,12 +136,12 @@ final class TossPaymentErrorTranslator {
      * 무효·삭제 빌링키 오류 발생 시 연관 저장 결제수단을 {@code INACTIVE}로 전환한 뒤
      * {@link PaymentErrorAction#DEACTIVATE_PAYMENT_METHOD} 예외를 생성합니다.
      *
-     * @param ex 토스 API 4xx 예외
+     * @param ex 토스페이먼츠 API 4xx 예외
      * @param savedPaymentMethodId 비활성화할 저장 결제수단 ID(없으면 {@code null})
      * @return {@code DEACTIVATE_PAYMENT_METHOD} 액션을 가진 {@link PgBusinessException}
      */
     private PgBusinessException deactivateMethodAndBuildException(
-            TossApiException ex,
+            TossPaymentsApiException ex,
             String savedPaymentMethodId
     ) {
         if (StringUtils.hasText(savedPaymentMethodId)) {

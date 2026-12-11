@@ -16,7 +16,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record TossBillingChargeRequest(
+public record TossPaymentsBillingChargeRequest(
         String customerKey,
         long amount,
         String orderId,

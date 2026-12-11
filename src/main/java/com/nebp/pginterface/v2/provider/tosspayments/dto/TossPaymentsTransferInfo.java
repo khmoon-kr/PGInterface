@@ -9,7 +9,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * @param settlementStatus 정산 상태
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record TossTransferInfo(
+public record TossPaymentsTransferInfo(
         String bankCode,
         String settlementStatus
 ) {

@@ -15,7 +15,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * @param amount 카드 결제 금액
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record TossCardInfo(
+public record TossPaymentsCardInfo(
         String issuerCode,
         String acquirerCode,
         String number,

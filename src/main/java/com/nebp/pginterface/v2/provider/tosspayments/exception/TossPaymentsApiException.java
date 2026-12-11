@@ -8,21 +8,21 @@ import org.springframework.http.HttpStatusCode;
  * <p>HTTP 상태 코드와 함께 토스페이먼츠 응답 본문의 {@code code}·{@code message}를 보존하여
  * 상위 어댑터가 5xx 미확정 처리, 멱등 조회, 4xx 비즈니스 예외 매핑을 수행할 수 있게 합니다.
  */
-public class TossApiException extends RuntimeException {
+public class TossPaymentsApiException extends RuntimeException {
 
     private final HttpStatusCode httpStatus;
     private final String errorCode;
     private final String errorMessage;
 
     /**
-     * HTTP 상태 코드와 토스 에러 코드·메시지를 담아 예외를 생성합니다.
+     * HTTP 상태 코드와 토스페이먼츠 에러 코드·메시지를 담아 예외를 생성합니다.
      *
      * @param httpStatus PG 응답 HTTP 상태 코드
      * @param errorCode 토스페이먼츠 에러 코드(또는 {@code HTTP_xxx})
      * @param errorMessage 마스킹된 오류 상세 메시지
      */
-    public TossApiException(HttpStatusCode httpStatus, String errorCode, String errorMessage) {
-        super("Toss API error [" + httpStatus.value() + "] " + errorCode + ": " + errorMessage);
+    public TossPaymentsApiException(HttpStatusCode httpStatus, String errorCode, String errorMessage) {
+        super("TossPayments API error [" + httpStatus.value() + "] " + errorCode + ": " + errorMessage);
         this.httpStatus = httpStatus;
         this.errorCode = errorCode;
         this.errorMessage = errorMessage;
@@ -74,12 +74,12 @@ public class TossApiException extends RuntimeException {
     }
 
     /**
-     * 예외의 에러 코드가 지정한 {@link TossErrorCode}와 일치하는지 비교합니다.
+     * 예외의 에러 코드가 지정한 {@link TossPaymentsErrorCode}와 일치하는지 비교합니다.
      *
-     * @param code 비교할 {@link TossErrorCode}
+     * @param code 비교할 {@link TossPaymentsErrorCode}
      * @return 일치하면 {@code true}
      */
-    public boolean matches(TossErrorCode code) {
+    public boolean matches(TossPaymentsErrorCode code) {
         return code != null && code.name().equals(errorCode);
     }
 }

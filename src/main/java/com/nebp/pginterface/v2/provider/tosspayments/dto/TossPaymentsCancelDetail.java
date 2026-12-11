@@ -14,7 +14,7 @@ import java.time.OffsetDateTime;
  * @param cancelStatus 취소 처리 상태(예: {@code DONE})
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record TossCancelDetail(
+public record TossPaymentsCancelDetail(
         String transactionKey,
         String cancelReason,
         Long cancelAmount,

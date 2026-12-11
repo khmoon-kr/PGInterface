@@ -12,7 +12,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * @param customerKey 가맹점 고객 식별자
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record TossBillingIssueRequest(
+public record TossPaymentsBillingIssueRequest(
         String authKey,
         String customerKey
 ) {
@@ -24,7 +24,7 @@ public record TossBillingIssueRequest(
      */
     @Override
     public String toString() {
-        return "TossBillingIssueRequest["
+        return "TossPaymentsBillingIssueRequest["
                 + "authKey=[MASKED]"
                 + ", customerKey=" + customerKey
                 + ']';
