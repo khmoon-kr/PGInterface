@@ -1,45 +1,54 @@
-# PGInterface — 토스페이먼츠 v2 백엔드 API 연동
+# PGInterface v2 — 토스페이먼츠 v2 백엔드 API 연동 라이브러리
 
-Java 21 및 Spring Boot 3.4 기반의 토스페이먼츠 v2 백엔드 연동 모듈입니다.  
-HTTP 클라이언트는 **Spring `RestClient` 전용**(`RestTemplate`, `WebClient`, `FeignClient` 미사용)으로 구현되어 있으며 Basic Authentication(`Base64(secretKey + ":")`)을 사용합니다.
+**Java 17** 및 **Spring Boot 3.3.13** 기반 라이브러리 모듈(`com.nebp.pginterface.v2`)입니다.  
+사내 기존 레거시(`com.nebp.pginterface.tosspayments`)와 동일 애플리케이션 컨텍스트에 공존할 수 있도록 패키지와 Spring Bean 이름(`v2*`), 설정 프로퍼티(`nebp.pg.v2.*`), `RestClient` 인스턴스를 완전히 분리했습니다.
+
+- HTTP 클라이언트는 **Spring `RestClient` 전용**(`RestTemplate`, `WebClient`, `FeignClient` 미사용)
+- 일반 라이브러리 JAR(`bootJar` 비활성화, `AutoConfiguration` 미사용, `src/main/resources/application.yml` 미포함)
 
 ## 패키지 구조
 
-- `com.ebp.pginterface.tosspayments.config`
-  - `TossPaymentsProperties`: `toss.payments.*` 설정 바인딩(`baseUrl`, `secretKey`, `connectTimeout`, `readTimeout`, `encryptionKey`) 및 `toString()` 마스킹
-  - `TossPaymentsRestClientConfig`: `JdkClientHttpRequestFactory` 타임아웃 구성, Basic Auth 기본 헤더, 로깅 인터셉터 등록
-  - `TossPaymentsLoggingInterceptor`: 요청/응답 로깅 시 `Authorization` 헤더, URI 경로의 `billingKey`, JSON 내 민감 필드 마스킹
-- `com.ebp.pginterface.tosspayments.client`
-  - `TossPaymentsClient`: 토스 v2 엔드포인트 5종(`confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`) 호출 및 에러 응답(`TossErrorResponse`) 변환
-- `com.ebp.pginterface.tosspayments.adapter`
-  - `TossPaymentsAdapter`: 결제 수단(`TOSSPAY`, `QUICK_TRANSFER`) 및 실행 모드(`PAY_NOW`, `REGISTER_METHOD`, `CHARGE_SAVED`) 라우팅, 원장 금액(`expectedAmount`) 사전 검증, `5xx`/타임아웃 시 `UNKNOWN`(`PENDING_RECONCILE`) 반환, 에러 코드별 도메인 정책 처리
-- `com.ebp.pginterface.tosspayments.security`
-  - `BillingKeyCrypto` / `AesGcmBillingKeyCrypto`: `billingKey` 저장 전 AES-256-GCM 암호화/복호화
-- `com.ebp.pginterface.tosspayments.domain` / `dto` / `exception` / `support`
-  - 도메인 명령/결과/저장소 포트, `@JsonIgnoreProperties(ignoreUnknown = true)` DTO, 예외 계층 및 마스킹 유틸리티
+### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG 독립 영역
+- `config.V2PgCoreConfig`: `v2BillingKeyCrypto`, `v2SavedPaymentMethodPort` 기본 Bean 등록 (`@ConditionalOnMissingBean` 적용)
+- `domain`: `EbpPaymentMethodType`, `PaymentExecutionMode`, `PaymentIntentCommand`, `PaymentExecutionResult`, `SavedPaymentMethod`, `SavedPaymentMethodPort`, `InMemorySavedPaymentMethodRepository`
+- `security`: `BillingKeyCrypto`, `AesGcmBillingKeyCrypto` (AES-256-GCM 암복호화)
+- `exception`: `PgBusinessException`, `PaymentAmountMismatchException`, `PaymentErrorAction`
+- `support.SensitiveDataMasker`: `Authorization` 헤더, `/v1/billing/[MASKED]` 경로, JSON 내 민감 필드 마스킹
 
-## 설정 (`application.yml`)
+### 2. 토스페이먼츠 공급사 계층 (`com.nebp.pginterface.v2.provider.tosspayments`)
+- `config`: `TossPaymentsProperties` (`nebp.pg.v2.tosspayments`), `TossPaymentsRestClientConfig` (`v2TossPaymentsRestClient` 전용 빌드), `TossPaymentsLoggingInterceptor`
+- `client.TossPaymentsClient` (`v2TossPaymentsClient`): `confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`
+- `adapter.TossPaymentsAdapter` (`v2TossPaymentsAdapter`): `PAY_NOW` / `REGISTER_METHOD`(Case A/B) / `CHARGE_SAVED` 라우팅, 원장 금액 사전 검증, `5xx`·타임아웃 시 `UNKNOWN`(`PENDING_RECONCILE`) 반환, 에러 코드별 도메인 예외/상태 처리
+- `dto` / `exception`: `@JsonIgnoreProperties(ignoreUnknown = true)` DTO 및 `TossApiException`, `TossErrorCode`
 
-| 프로퍼티 | 기본값 | 설명 |
-| :--- | :--- | :--- |
-| `toss.payments.base-url` | `https://api.tosspayments.com` | 토스페이먼츠 API Base URL |
-| `toss.payments.secret-key` | `${TOSS_PAYMENTS_SECRET_KEY}` | 시크릿 키 (운영 환경 변수 주입 권장) |
-| `toss.payments.connect-timeout` | `5s` | HTTP Connect Timeout |
-| `toss.payments.read-timeout` | `20s` | HTTP Read Timeout |
-| `toss.payments.encryption-key` | `${TOSS_PAYMENTS_ENCRYPTION_KEY}` | Base64 인코딩된 AES 키 (16/24/32 bytes) |
+## 사내 프로젝트 적용 방법
 
-## 지원 시나리오
+1. **소스 복사 또는 라이브러리 의존**: `src/main/java/com/nebp/pginterface/v2` 디렉터리를 사내 프로젝트로 복사하거나 JAR(`build/libs/pg-interface-0.1.0-SNAPSHOT.jar`)로 참조합니다.
+   - 사내 `@SpringBootApplication` 스캔 범위가 `com.nebp.pginterface` 이하라면 별도 설정 없이 v2 Bean들이 스캔됩니다.
+2. **레거시 공존 설계**:
+   - 모든 Bean에 `v2*` 명시적 이름 부여(`v2TossPaymentsRestClient`, `v2TossPaymentsClient`, `v2TossPaymentsAdapter`, `v2BillingKeyCrypto`, `v2SavedPaymentMethodPort`, `v2PgCoreConfig`, `v2TossPaymentsRestClientConfig`)
+   - 전역 `RestClientCustomizer`를 등록하지 않고 독립 `RestClient` 인스턴스를 빌드하므로 타 모듈 `RestClient` 설정에 영향을 주지 않습니다.
+3. **운영 커스터마이징(선택)**:
+   - DB 영속화가 필요하면 `SavedPaymentMethodPort` 구현체(JPA 등)를 Bean으로 등록하면 기본 인메모리 구현이 자동으로 대체됩니다.
+   - KMS 등을 사용하려면 `BillingKeyCrypto` 구현체를 Bean으로 등록하면 기본 AES-GCM 구현이 대체됩니다.
 
-1. **단건 즉시결제 (`PAY_NOW`)**: `TOSSPAY` / `QUICK_TRANSFER` 대상 원장 금액 검증 후 `POST /v1/payments/confirm`
-2. **결제수단 등록 (`REGISTER_METHOD`)**: `QUICK_TRANSFER` 대상 `POST /v1/billing/authorizations/issue` 호출 및 `billingKey` 암호화 저장
-   - **Case A**: 수단 사전 등록(`METHOD_REGISTERED`)
-   - **Case B**: 발급·저장 직후 `POST /v1/billing/{billingKey}` 첫 결제 동시 승인
-3. **저장 수단 청구 (`CHARGE_SAVED`)**: 암호화된 `billingKey` 복호화 후 `POST /v1/billing/{billingKey}` 호출
-4. **결제 취소 / 환불**: `POST /v1/payments/{paymentKey}/cancel` (전액 취소 시 `cancelAmount` 생략, 부분 취소 지원)
-5. **미확정 거래 대사**: `5xx` 또는 `ResourceAccessException` 발생 시 즉시 실패 처리하지 않고 `UNKNOWN` 반환 후 `GET /v1/payments/orders/{orderId}`로 상태 확인
+## 사내 `application.yml` 설정 예시
 
-## 테스트 실행
+```yaml
+nebp:
+  pg:
+    v2:
+      security:
+        encryption-key: ${NEBP_PG_V2_ENCRYPTION_KEY} # Base64 인코딩 16/24/32 bytes AES 키
+      tosspayments:
+        base-url: https://api.tosspayments.com
+        secret-key: ${TOSS_PAYMENTS_SECRET_KEY}
+        connect-timeout: 5s
+        read-timeout: 20s
+```
+
+## 빌드 및 테스트
 
 ```bash
-./gradlew test
+./gradlew clean build
 ```
