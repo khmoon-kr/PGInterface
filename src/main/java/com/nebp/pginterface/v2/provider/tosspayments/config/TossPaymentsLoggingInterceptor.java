@@ -39,15 +39,32 @@ public class TossPaymentsLoggingInterceptor implements ClientHttpRequestIntercep
                 maskedRequestBody
         );
 
-        ClientHttpResponse response = execution.execute(request, body);
+        long startNanos = System.nanoTime();
+        ClientHttpResponse response;
+        try {
+            response = execution.execute(request, body);
+        } catch (IOException ex) {
+            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            log.warn(
+                    "TossPayments Transport Error: {} {} durationMs={} error={}",
+                    request.getMethod(),
+                    maskedUri,
+                    elapsedMs,
+                    SensitiveDataMasker.maskFreeText(ex.getMessage())
+            );
+            throw ex;
+        }
+
         BufferedClientHttpResponse bufferedResponse = new BufferedClientHttpResponse(response);
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
         String maskedResponseBody = SensitiveDataMasker.maskJsonBody(bufferedResponse.bodyAsString());
 
         log.info(
-                "TossPayments Response: {} {} status={} body={}",
+                "TossPayments Response: {} {} status={} durationMs={} body={}",
                 request.getMethod(),
                 maskedUri,
                 bufferedResponse.getStatusCode().value(),
+                elapsedMs,
                 maskedResponseBody
         );
 

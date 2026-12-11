@@ -28,16 +28,18 @@ public class TossPaymentsRestClientConfig {
         requestFactory.setReadTimeout(props.readTimeout());
 
         RestClient.Builder builder = RestClient.builder()
-                .requestFactory(requestFactory)
+                .requestFactory(requestFactory);
+
+        customizers.orderedStream().forEach(customizer -> customizer.customize(builder));
+
+        return builder
                 .baseUrl(props.baseUrl())
                 .defaultHeaders(headers -> {
                     headers.setBasicAuth(props.secretKey(), "", StandardCharsets.UTF_8);
                     headers.setContentType(MediaType.APPLICATION_JSON);
                     headers.setAccept(List.of(MediaType.APPLICATION_JSON));
                 })
-                .requestInterceptor(new TossPaymentsLoggingInterceptor());
-
-        customizers.orderedStream().forEach(customizer -> customizer.customize(builder));
-        return builder.build();
+                .requestInterceptor(new TossPaymentsLoggingInterceptor())
+                .build();
     }
 }

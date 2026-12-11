@@ -20,4 +20,10 @@ public record TossPaymentResponse(
         TossCardInfo card,
         List<TossCancelDetail> cancels
 ) {
+
+    public TossPaymentResponse {
+        if (cancels != null) {
+            cancels = List.copyOf(cancels);
+        }
+    }
 }

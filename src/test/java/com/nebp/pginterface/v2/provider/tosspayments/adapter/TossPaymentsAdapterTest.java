@@ -403,6 +403,63 @@ class TossPaymentsAdapterTest {
                 });
     }
 
+    @Test
+    void billingChargeTimeoutMasksBillingKeyInUnresolvedReason() {
+        String encrypted = crypto.encrypt("stored_secret_bk_999");
+        repository.save(new SavedPaymentMethod(
+                "pm_timeout_bk",
+                "CUST-TO",
+                EbpPaymentMethodType.QUICK_TRANSFER,
+                encrypted,
+                "20",
+                SavedPaymentMethodStatus.ACTIVE,
+                OffsetDateTime.now()
+        ));
+
+        when(client.chargeBilling(eq("stored_secret_bk_999"), any(), eq("ORD-BK-TO")))
+                .thenThrow(new ResourceAccessException(
+                        "I/O error on POST request for \"https://api.tosspayments.com/v1/billing/stored_secret_bk_999\": Read timed out"
+                ));
+
+        PaymentExecutionResult result = adapter.execute(
+                PaymentIntentCommand.chargeSaved(
+                        EbpPaymentMethodType.QUICK_TRANSFER,
+                        "pm_timeout_bk",
+                        "CUST-TO",
+                        "ORD-BK-TO",
+                        "정기 결제",
+                        15000L,
+                        15000L,
+                        null,
+                        null
+                )
+        );
+
+        assertThat(result.status()).isEqualTo(PaymentResultStatus.UNKNOWN);
+        assertThat(result.reconcileState()).isEqualTo(ReconcileState.PENDING_RECONCILE);
+        assertThat(result.unresolvedReason())
+                .doesNotContain("stored_secret_bk_999")
+                .contains("/v1/billing/[MASKED]");
+    }
+
+    @Test
+    void alreadyProcessedPaymentWithMismatchedTotalAmountThrowsAmountMismatch() {
+        when(client.confirm(any(), eq("ORD-DUP-TAMPER")))
+                .thenThrow(new TossApiException(HttpStatus.BAD_REQUEST, "ALREADY_PROCESSED_PAYMENT", "이미 처리된 결제"));
+        when(client.getPaymentByOrderId("ORD-DUP-TAMPER"))
+                .thenReturn(doneResponse("pk_dup_tamper", "ORD-DUP-TAMPER", 1000L, null, null));
+
+        assertThatThrownBy(() -> adapter.execute(
+                PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_dup_tamper", "ORD-DUP-TAMPER", 15000L, 15000L)
+        ))
+                .isInstanceOf(PaymentAmountMismatchException.class)
+                .satisfies(ex -> {
+                    PaymentAmountMismatchException mismatch = (PaymentAmountMismatchException) ex;
+                    assertThat(mismatch.getExpectedAmount()).isEqualTo(15000L);
+                    assertThat(mismatch.getActualAmount()).isEqualTo(1000L);
+                });
+    }
+
     private TossPaymentResponse doneResponse(
             String paymentKey,
             String orderId,
