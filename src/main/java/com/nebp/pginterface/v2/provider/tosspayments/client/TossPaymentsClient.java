@@ -11,10 +11,12 @@ import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsConfirmRequ
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsErrorResponse;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsPaymentResponse;
 import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsApiException;
+import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsTransportException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpRequest;
@@ -24,15 +26,17 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StreamUtils;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 /**
- * 격리 구성된 {@code v2TossPaymentsRestClient}를 사용해 토스페이먼츠 v2 REST API를 직접 호출하는
+ * 격리 구성된 {@code v2TossPaymentsRestClient}를 사용해 토스페이먼츠 v2 REST API를 1:1로 호출하는
  * HTTP 클라이언트 컴포넌트입니다.
  *
  * <p>멀티 스토어 환경에서 요청마다 전달받은 {@link PgCredentials}의 시크릿 키로 HTTP Basic
  * {@code Authorization} 헤더를 동적 설정하며, 일반결제 승인, 빌링키 발급, 빌링키 결제 승인,
- * 결제 취소, 주문 번호 기반 거래 조회, 경로 변수 검증, {@code Idempotency-Key} 헤더 부여 및
- * 오류 응답의 {@link TossPaymentsApiException} 변환을 수행합니다.
+ * 결제 취소, 주문 번호 기반 거래 조회, 경로 변수 검증, {@code Idempotency-Key} 헤더 부여,
+ * HTTP 오류의 {@link TossPaymentsApiException} 변환 및 전송 장애의 마스킹된
+ * {@link TossPaymentsTransportException} 변환을 수행합니다.
  */
 @Component("v2TossPaymentsClient")
 public class TossPaymentsClient {
@@ -72,13 +76,13 @@ public class TossPaymentsClient {
     ) {
         String secretKey = extractBasicAuthSecretKey(credentials);
         Objects.requireNonNull(request, "request must not be null");
-        return restClient.post()
+        return executeRequest("confirm", () -> restClient.post()
                 .uri("/v1/payments/confirm")
                 .headers(headers -> applyHeaders(headers, secretKey, idempotencyKey))
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
-                .body(TossPaymentsPaymentResponse.class);
+                .body(TossPaymentsPaymentResponse.class));
     }
 
     /**
@@ -95,20 +99,20 @@ public class TossPaymentsClient {
     ) {
         String secretKey = extractBasicAuthSecretKey(credentials);
         Objects.requireNonNull(request, "request must not be null");
-        return restClient.post()
+        return executeRequest("issueBillingKey", () -> restClient.post()
                 .uri("/v1/billing/authorizations/issue")
                 .headers(headers -> applyHeaders(headers, secretKey, null))
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
-                .body(TossPaymentsBillingIssueResponse.class);
+                .body(TossPaymentsBillingIssueResponse.class));
     }
 
     /**
      * 발급받은 빌링키로 자동결제를 승인하기 위해 {@code POST /v1/billing/{billingKey}}를 호출합니다.
      *
      * @param credentials 스토어별 PG API 동적 인증 정보
-     * @param billingKey 복호화된 평문 빌링키(호출 전 경로 세그먼트 안전성 검증 수행)
+     * @param billingKey 평문 빌링키(호출 전 경로 세그먼트 안전성 검증 수행)
      * @param request 빌링 결제 요청 DTO
      * @param idempotencyKey 멱등성 보장을 위한 {@code Idempotency-Key} 헤더 값(선택)
      * @return 결제 승인 결과 {@link TossPaymentsPaymentResponse}
@@ -122,13 +126,13 @@ public class TossPaymentsClient {
         String secretKey = extractBasicAuthSecretKey(credentials);
         requireSafePathSegment(billingKey, "billingKey");
         Objects.requireNonNull(request, "request must not be null");
-        return restClient.post()
+        return executeRequest("chargeBilling", () -> restClient.post()
                 .uri("/v1/billing/{billingKey}", billingKey)
                 .headers(headers -> applyHeaders(headers, secretKey, idempotencyKey))
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
-                .body(TossPaymentsPaymentResponse.class);
+                .body(TossPaymentsPaymentResponse.class));
     }
 
     /**
@@ -150,13 +154,13 @@ public class TossPaymentsClient {
         String secretKey = extractBasicAuthSecretKey(credentials);
         requireSafePathSegment(paymentKey, "paymentKey");
         Objects.requireNonNull(request, "request must not be null");
-        return restClient.post()
+        return executeRequest("cancel", () -> restClient.post()
                 .uri("/v1/payments/{paymentKey}/cancel", paymentKey)
                 .headers(headers -> applyHeaders(headers, secretKey, idempotencyKey))
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
-                .body(TossPaymentsPaymentResponse.class);
+                .body(TossPaymentsPaymentResponse.class));
     }
 
     /**
@@ -170,12 +174,31 @@ public class TossPaymentsClient {
     public TossPaymentsPaymentResponse getPaymentByOrderId(PgCredentials credentials, String orderId) {
         String secretKey = extractBasicAuthSecretKey(credentials);
         requireSafePathSegment(orderId, "orderId");
-        return restClient.get()
+        return executeRequest("getPaymentByOrderId", () -> restClient.get()
                 .uri("/v1/payments/orders/{orderId}", orderId)
                 .headers(headers -> applyHeaders(headers, secretKey, null))
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
-                .body(TossPaymentsPaymentResponse.class);
+                .body(TossPaymentsPaymentResponse.class));
+    }
+
+    /**
+     * 토스페이먼츠 API 호출을 실행하고 네트워크·타임아웃 등 전송 장애({@link RestClientException}) 발생 시
+     * 민감정보를 마스킹한 {@link TossPaymentsTransportException}으로 변환합니다.
+     *
+     * @param operation 실행 중인 API 작업명
+     * @param action 실제 {@link RestClient} 호출 람다
+     * @param <T> 역직렬화 응답 타입
+     * @return 토스페이먼츠 API 응답 DTO
+     */
+    private <T> T executeRequest(String operation, Supplier<T> action) {
+        try {
+            return action.get();
+        } catch (TossPaymentsApiException ex) {
+            throw ex;
+        } catch (RestClientException ex) {
+            throw TossPaymentsTransportException.from(operation, ex);
+        }
     }
 
     /**

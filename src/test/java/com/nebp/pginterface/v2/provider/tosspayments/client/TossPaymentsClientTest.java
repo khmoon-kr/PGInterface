@@ -6,10 +6,13 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.nebp.pginterface.v2.core.domain.PgCredentials;
+import com.nebp.pginterface.v2.core.exception.PgApiException;
+import com.nebp.pginterface.v2.core.exception.PgTransportException;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsRestClientConfig;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingChargeRequest;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingIssueRequest;
@@ -18,6 +21,9 @@ import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsCancelReque
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsConfirmRequest;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsPaymentResponse;
 import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsApiException;
+import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsErrorCode;
+import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsTransportException;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
@@ -423,15 +429,54 @@ class TossPaymentsClientTest {
                 "ord"
         ))
                 .isInstanceOf(TossPaymentsApiException.class)
+                .isInstanceOf(PgApiException.class)
                 .satisfies(ex -> {
                     TossPaymentsApiException apiEx = (TossPaymentsApiException) ex;
                     assertThat(apiEx.getHttpStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
                     assertThat(apiEx.is5xxServerError()).isTrue();
                     assertThat(apiEx.getErrorCode()).isEqualTo("PROVIDER_ERROR");
                     assertThat(apiEx.getErrorMessage()).isEqualTo("일시적인 오류가 발생했습니다.");
+                    assertThat(apiEx.matches(TossPaymentsErrorCode.PROVIDER_ERROR)).isTrue();
                 });
 
         server.verify();
+    }
+
+    /**
+     * 빌링키 과금 요청 중 네트워크·타임아웃 등 전송 예외가 발생하면
+     * {@link TossPaymentsTransportException}({@link PgTransportException})으로 변환되고,
+     * 예외 메시지와 로그 모두 {@code /v1/billing/[MASKED]}로 마스킹되는지 검증합니다.
+     *
+     * @param output 테스트 실행 중 캡처된 로그 출력
+     */
+    @Test
+    void transportErrorWrapsIntoMaskedTossPaymentsTransportException(CapturedOutput output) {
+        server.expect(requestTo("https://api.tosspayments.com/v1/billing/secret_bk_999"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withException(new SocketTimeoutException("Read timed out")));
+
+        assertThatThrownBy(() -> client.chargeBilling(
+                DEFAULT_CREDENTIALS,
+                "secret_bk_999",
+                new TossPaymentsBillingChargeRequest("CUST-1", 10000L, "ORD-TO-1", "정기 결제", null, null),
+                "ORD-TO-1"
+        ))
+                .isInstanceOf(TossPaymentsTransportException.class)
+                .isInstanceOf(PgTransportException.class)
+                .satisfies(ex -> {
+                    TossPaymentsTransportException transportEx = (TossPaymentsTransportException) ex;
+                    assertThat(transportEx.getOperation()).isEqualTo("chargeBilling");
+                    assertThat(transportEx.getMessage())
+                            .contains("/v1/billing/[MASKED]")
+                            .doesNotContain("secret_bk_999");
+                    assertThat(transportEx.getCause()).isInstanceOf(SocketTimeoutException.class);
+                });
+
+        server.verify();
+        String logs = output.getAll();
+        assertThat(logs)
+                .contains("TossPayments Transport Error: POST https://api.tosspayments.com/v1/billing/[MASKED]")
+                .doesNotContain("secret_bk_999");
     }
 
     /**

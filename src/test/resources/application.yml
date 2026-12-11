@@ -1,8 +1,6 @@
 nebp:
   pg:
     v2:
-      security:
-        encryption-key: ${NEBP_PG_V2_ENCRYPTION_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
       tosspayments:
         base-url: https://api.tosspayments.com
         connect-timeout: 5s
