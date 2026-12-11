@@ -31,6 +31,10 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.client.MockRestServiceServer;
 
+/**
+ * {@link TossPaymentsClient}와 {@link TossPaymentsRestClientConfig} 구성을
+ * {@code @RestClientTest} + {@link MockRestServiceServer}로 검증하는 HTTP 슬라이스 테스트입니다.
+ */
 @RestClientTest(TossPaymentsClient.class)
 @Import(TossPaymentsRestClientConfig.class)
 @TestPropertySource(properties = {
@@ -49,6 +53,10 @@ class TossPaymentsClientTest {
     @Autowired
     private MockRestServiceServer server;
 
+    /**
+     * 토스페이 승인 요청 시 Basic Auth·{@code Idempotency-Key} 헤더가 전송되고,
+     * 알 수 없는 필드를 무시한 채 복합 응답({@code easyPay} + {@code card})을 역직렬화하는지 검증합니다.
+     */
     @Test
     void confirmTossPayIncludesExactBasicAuthAndDeserializesCompositeResponseWithUnknownFields() {
         String responseJson = """
@@ -103,6 +111,9 @@ class TossPaymentsClientTest {
         assertThat(response.card().amount()).isEqualTo(5000L);
     }
 
+    /**
+     * 빠른계좌이체 일반결제 승인 응답의 {@code transfer} 계좌 정보가 올바르게 역직렬화되는지 검증합니다.
+     */
     @Test
     void confirmQuickTransferDeserializesTransferInfo() {
         String responseJson = """
@@ -139,6 +150,12 @@ class TossPaymentsClientTest {
         assertThat(response.card()).isNull();
     }
 
+    /**
+     * 빌링키 발급 시 로그 및 {@code toString()} 출력에서 시크릿 키와 빌링키가 평문 노출되지 않으며
+     * {@code /v1/billing/authorizations/issue} 경로는 유지되는지 검증합니다.
+     *
+     * @param output 테스트 실행 중 캡처된 로그 출력
+     */
     @Test
     void issueBillingKeyMasksBillingKeyAndSecretKeyInLogsAndToString(CapturedOutput output) {
         String responseJson = """
@@ -176,6 +193,11 @@ class TossPaymentsClientTest {
         assertThat(logs).contains("/v1/billing/authorizations/issue");
     }
 
+    /**
+     * 빌링키 과금 API 로깅 시 URI 경로의 빌링키 세그먼트가 {@code [MASKED]}로 치환되는지 검증합니다.
+     *
+     * @param output 테스트 실행 중 캡처된 로그 출력
+     */
     @Test
     void chargeBillingMasksBillingKeyInUriPathLogs(CapturedOutput output) {
         String responseJson = """
@@ -221,6 +243,10 @@ class TossPaymentsClientTest {
         assertThat(logs).contains("https://api.tosspayments.com/v1/billing/[MASKED]");
     }
 
+    /**
+     * 전액 취소 시 {@code cancelAmount} JSON 필드가 생략되고 부분 취소 시 금액 및 {@code cancels} 목록이
+     * 정상 직렬화·역직렬화되는지 검증합니다.
+     */
     @Test
     void cancelFullOmitsCancelAmountAndPartialIncludesCancelsList() {
         String fullCancelJson = """
@@ -302,6 +328,9 @@ class TossPaymentsClientTest {
         assertThat(partialResponse.cancels().get(0).cancelAmount()).isEqualTo(5000L);
     }
 
+    /**
+     * 주문 번호 조회 API가 올바른 엔드포인트로 GET 요청을 전송하고 응답을 반환하는지 검증합니다.
+     */
     @Test
     void getPaymentByOrderIdQueriesCorrectEndpoint() {
         String responseJson = """
@@ -326,6 +355,10 @@ class TossPaymentsClientTest {
         assertThat(response.status()).isEqualTo("DONE");
     }
 
+    /**
+     * HTTP 4xx 및 5xx 오류 응답 본문이 {@link TossApiException}의 상태·에러코드·메시지로
+     * 정확히 변환되는지 검증합니다.
+     */
     @Test
     void errorResponse4xxAnd5xxParseIntoTossApiException() {
         String error400 = """
@@ -387,6 +420,10 @@ class TossPaymentsClientTest {
         server.verify();
     }
 
+    /**
+     * 공백 또는 경로 탐색({@code ..}, {@code /})이 포함된 경로 변수를 HTTP 호출 이전에
+     * 즉시 차단하는지 검증합니다.
+     */
     @Test
     void pathSegmentValidationRejectsBlankOrPathTraversalBeforeHttpCall() {
         assertThatThrownBy(() -> client.getPaymentByOrderId("../orders"))

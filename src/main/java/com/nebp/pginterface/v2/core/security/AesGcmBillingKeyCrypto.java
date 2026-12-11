@@ -11,6 +11,13 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.util.StringUtils;
 
+/**
+ * AES-GCM({@code AES/GCM/NoPadding}, 12바이트 IV, 128비트 인증 태그) 알고리즘을 사용해
+ * 빌링키를 암복호화하는 {@link BillingKeyCrypto} 기본 구현체입니다.
+ *
+ * <p>암호문은 {@code Base64(IV[12] || Ciphertext+Tag)} 형식으로 직렬화되며,
+ * 암호화 시마다 {@link SecureRandom}으로 새로운 IV를 생성합니다.
+ */
 public class AesGcmBillingKeyCrypto implements BillingKeyCrypto {
 
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
@@ -20,6 +27,11 @@ public class AesGcmBillingKeyCrypto implements BillingKeyCrypto {
     private final SecretKey secretKey;
     private final SecureRandom secureRandom = new SecureRandom();
 
+    /**
+     * Base64로 인코딩된 AES 대칭 키를 검증하고 암호화기를 초기화합니다.
+     *
+     * @param base64EncryptionKey 16, 24 또는 32바이트 길이를 갖는 Base64 인코딩 AES 키
+     */
     public AesGcmBillingKeyCrypto(String base64EncryptionKey) {
         if (!StringUtils.hasText(base64EncryptionKey)) {
             throw new IllegalStateException(
@@ -35,6 +47,12 @@ public class AesGcmBillingKeyCrypto implements BillingKeyCrypto {
         this.secretKey = new SecretKeySpec(keyBytes, "AES");
     }
 
+    /**
+     * 평문 빌링키를 랜덤 12바이트 IV와 함께 AES-GCM으로 암호화해 Base64 문자열로 반환합니다.
+     *
+     * @param plainBillingKey 평문 빌링키
+     * @return IV가 선두에 결합된 Base64 인코딩 암호문
+     */
     @Override
     public String encrypt(String plainBillingKey) {
         if (!StringUtils.hasText(plainBillingKey)) {
@@ -58,6 +76,12 @@ public class AesGcmBillingKeyCrypto implements BillingKeyCrypto {
         }
     }
 
+    /**
+     * Base64 인코딩된 AES-GCM 암호문에서 IV와 암호 본문을 분리해 평문 빌링키로 복호화합니다.
+     *
+     * @param encryptedBillingKey {@link #encrypt(String)}로 생성된 암호화 문자열
+     * @return 복호화된 평문 빌링키
+     */
     @Override
     public String decrypt(String encryptedBillingKey) {
         if (!StringUtils.hasText(encryptedBillingKey)) {

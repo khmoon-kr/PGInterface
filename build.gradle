@@ -48,3 +48,15 @@ tasks.named('jar') {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+tasks.named('javadoc') {
+    options.encoding = 'UTF-8'
+    options.charSet = 'UTF-8'
+    options.docEncoding = 'UTF-8'
+    options.addStringOption('Xdoclint:syntax,html,reference', '-quiet')
+    failOnError = true
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('javadoc')
+}

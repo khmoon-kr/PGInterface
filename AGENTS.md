@@ -79,9 +79,28 @@
 
 ---
 
-## 7. PR / 코드 리뷰 10대 체크리스트
+## 7. 코드 문서화(Javadoc) 규칙
 
-코드 변경 후 아래 항목을 확인하고, 전체 테스트 및 아키텍처 테스트(`PgArchitectureTest`)를 통과해야 한다.
+모든 프로덕션 코드(`src/main/java/com/nebp/pginterface/v2`)는 신규 작성 및 수정 시 아래 3단계 문서화 규칙을 반드시 충족해야 한다.
+
+- **패키지별 문서화 (`package-info.java`)**:
+  - `com.nebp.pginterface.v2` 이하 모든 패키지 디렉터리(상위 그룹 패키지 포함)에는 `package-info.java`를 두어 해당 패키지의 역할, 주요 구성요소 및 아키텍처 의존 경계를 한글 Javadoc(`/** ... */`)으로 설명한다.
+  - (`src/test`에는 `src/main`과 동일 패키지의 중복 `package-info.java`를 두지 않는다.)
+- **파일(클래스·인터페이스·레코드·열거형) 책임 주석**:
+  - 모든 최상위·중첩 클래스, 인터페이스, `record`, `enum` 선언부 상단에 해당 타입이 담당하는 책임과 주요 불변성·보안 제약을 한글 Javadoc으로 작성한다.
+  - `record`는 모든 컴포넌트 설명(`@param`)을 레코드 헤더 Javadoc에 명시하고, `enum`은 주요 상수의 의미도 함께 기록한다.
+- **메서드 및 생성자 동작 주석**:
+  - 모든 메서드(`public`, package-private, `private` 헬퍼, 정적 팩토리, `toString()` 오버라이드 포함)와 명시적 생성자 상단에 수행 동작, 파라미터·반환·예외 의미를 한글 Javadoc으로 작성한다.
+  - 단, `record` Compact 생성자(`public Foo { ... }`)에는 파라미터 목록이 없으므로 `@param` 태그를 쓰지 않고 검증·방어적 복사 동작만 기술한다.
+  - 제네릭 기호(`<T>`)나 태그성 표기는 `{@code ...}`로 감싸 Javadoc HTML 파싱 오류를 방지한다.
+- **자동 검증 및 PR 점검**:
+  - `SourceDocumentationTest`(AST `DocTrees` 전수 검사)와 Gradle `javadoc` 태스크(`check` 연동, `-Xdoclint:syntax,html,reference`)를 통해 누락이나 문법 오류가 있으면 `./gradlew clean build`가 실패한다.
+
+---
+
+## 8. PR / 코드 리뷰 11대 체크리스트
+
+코드 변경 후 아래 항목을 확인하고, 전체 테스트·문서화 검증·아키텍처 테스트(`PgArchitectureTest`, `SourceDocumentationTest`, `javadoc`)를 통과해야 한다.
 
 1. `src/main`이 `spring-boot-starter-web`이나 `application.yml`, `@SpringBootApplication`을 포함하지 않는가?
 2. `v2.core`가 `v2.provider.*`를 참조하지 않으며, 클래스명에 `V2`가 포함되지 않는가? (`PgArchitectureTest` 자동 검증)
@@ -93,6 +112,7 @@
 8. PG 호출 전 원장 금액 검증과 PG 응답(및 멱등 조회 응답) 후 금액·상태 재검증이 모두 존재하는가?
 9. Timeout / `5xx` 시 실패 확정이 아닌 `UNKNOWN`(`PENDING_RECONCILE`)으로 안전하게 반환되는가?
 10. 헤더, URI 경로, JSON 바디, 예외 메시지(`unresolvedReason`), `toString()`, 저장소 어디에도 평문 비밀값이 남지 않는가?
+11. 모든 패키지의 `package-info.java`, 모든 파일(클래스·인터페이스·`record`·`enum`)의 책임 주석, 모든 메서드·생성자의 동작 주석이 누락 및 doclint 오류 없이 작성되었는가? (`SourceDocumentationTest`, `./gradlew javadoc` 자동 검증)
 
 ### 필수 검증 명령
 
@@ -102,14 +122,15 @@
 
 ---
 
-## 8. 브랜치 전략 및 PR 워크플로우 규칙
+## 9. 브랜치 전략 및 PR 워크플로우 규칙
 
 - **`main` 직접 커밋/푸시 금지**: 모든 기능 추가·수정·리팩터링·문서 작업은 목적별 별도 브랜치(`feat/*`, `fix/*`, `refactor/*`, `chore/*`, `docs/*`)를 생성해 작업한다.
 - **PR 생성 전 변경점(Diff) 필수 리뷰**:
-  1. PR을 열기 전 반드시 `git diff origin/main...HEAD`(또는 전체 스테이징 변경점)를 위 **7장 10대 체크리스트**와 대조해 변경점 셀프 리뷰를 수행한다.
-  2. `./gradlew clean build`를 실행해 컴파일, 단위/슬라이스 테스트, `PgArchitectureTest`가 모두 통과하는지 검증한다.
-  3. 셀프 리뷰에서 발견된 누락·위반 사항은 PR 생성 전에 즉시 수정하고 재검증한다.
+  1. PR을 열기 전 반드시 `git diff origin/main...HEAD`(또는 전체 스테이징 변경점)를 위 **8장 11대 체크리스트**와 대조해 변경점 셀프 리뷰를 수행한다.
+  2. 특히 **패키지별 `package-info.java` 설명, 파일(클래스) 책임 주석, 메서드·생성자 주석**이 변경·추가된 코드에 모두 정확히 반영되었는지 확인한다.
+  3. `./gradlew clean build`를 실행해 컴파일, 단위/슬라이스 테스트, `PgArchitectureTest`, `SourceDocumentationTest`, `javadoc` 검증이 모두 통과하는지 확인한다.
+  4. 셀프 리뷰에서 발견된 누락·위반 사항은 PR 생성 전에 즉시 수정하고 재검증한다.
 - **PR 생성 및 리뷰 요청**:
   1. 검증이 완료된 작업 브랜치를 원격에 푸시(`git push -u origin <branch>`)한다.
-  2. `gh pr create --base main --head <branch>`로 PR을 생성하며, PR 본문에 **변경 요약**, **PR 전 변경점 리뷰 결과(10대 체크리스트 점검표)**, **테스트/빌드 검증 결과**를 포함해 리뷰를 요청한다.
+  2. `gh pr create --base main --head <branch>`로 PR을 생성하며, PR 본문에 **변경 요약**, **PR 전 변경점 리뷰 결과(11대 체크리스트 점검표)**, **테스트/문서화/빌드 검증 결과**를 포함해 리뷰를 요청한다.
 

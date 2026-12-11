@@ -55,4 +55,4 @@ nebp:
 
 ## 개발 및 리뷰 규칙
 
-- 라이브러리 설계·보안·결제 정합성 규칙과 코드 리뷰 체크리스트는 [AGENTS.md](./AGENTS.md)를 참고하세요(`PgArchitectureTest`로 자동 검증 포함).
+- 라이브러리 설계·보안·결제 정합성·Javadoc 문서화 규칙과 PR 11대 체크리스트는 [AGENTS.md](./AGENTS.md)를 참고하세요(`PgArchitectureTest`, `SourceDocumentationTest`, `javadoc` 태스크로 자동 검증 포함).
