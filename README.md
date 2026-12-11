@@ -10,15 +10,15 @@
 
 ### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG 독립 영역
 - `config.PgCoreConfig`: `v2BillingKeyCrypto`, `v2SavedPaymentMethodPort` 기본 Bean 등록 (`@ConditionalOnMissingBean` 적용)
-- `domain`: `EbpPaymentMethodType`, `PaymentExecutionMode`, `PaymentIntentCommand`, `PaymentExecutionResult`, `SavedPaymentMethod`, `SavedPaymentMethodPort`, `InMemorySavedPaymentMethodRepository`
+- `domain`: `PgCredentials`(요청별 동적 인증 키), `EbpPaymentMethodType`, `PaymentExecutionMode`, `PaymentIntentCommand`, `PaymentExecutionResult`, `SavedPaymentMethod`, `SavedPaymentMethodPort`, `InMemorySavedPaymentMethodRepository`
 - `security`: `BillingKeyCrypto`, `AesGcmBillingKeyCrypto` (AES-256-GCM 암복호화)
 - `exception`: `PgBusinessException`, `PaymentAmountMismatchException`, `PaymentErrorAction`
 - `support.SensitiveDataMasker`: `Authorization` 헤더, `/v1/billing/[MASKED]` 경로, JSON 내 민감 필드 마스킹
 
 ### 2. 토스페이먼츠 공급사 계층 (`com.nebp.pginterface.v2.provider.tosspayments`)
-- `config`: `TossPaymentsProperties` (`nebp.pg.v2.tosspayments`), `TossPaymentsRestClientConfig` (`v2TossPaymentsRestClient` 전용 빌드), `TossPaymentsLoggingInterceptor`
-- `client.TossPaymentsClient` (`v2TossPaymentsClient`): `confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`
-- `adapter.TossPaymentsAdapter` (`v2TossPaymentsAdapter`): `PAY_NOW` / `REGISTER_METHOD`(Case A/B) / `CHARGE_SAVED` 라우팅, 원장 금액 사전 검증, `5xx`·타임아웃 시 `UNKNOWN`(`PENDING_RECONCILE`) 반환, 에러 코드별 도메인 예외/상태 처리
+- `config`: `TossPaymentsProperties` (`nebp.pg.v2.tosspayments` 공통 URL·타임아웃), `TossPaymentsRestClientConfig` (`v2TossPaymentsRestClient` 전용 빌드), `TossPaymentsLoggingInterceptor`
+- `client.TossPaymentsClient` (`v2TossPaymentsClient`): 요청별 `PgCredentials` 기반 Basic 인증 주입 및 `confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`
+- `adapter.TossPaymentsAdapter` (`v2TossPaymentsAdapter`): 요청별 `PgCredentials` 전파, `PAY_NOW` / `REGISTER_METHOD`(Case A/B) / `CHARGE_SAVED` 라우팅, 원장 금액 사전 검증, `5xx`·타임아웃 시 `UNKNOWN`(`PENDING_RECONCILE`) 반환, 에러 코드별 도메인 예외/상태 처리
 - `dto` / `exception`: `@JsonIgnoreProperties(ignoreUnknown = true)` DTO 및 `TossApiException`, `TossErrorCode`
 
 ## 사내 프로젝트 적용 방법
@@ -32,7 +32,9 @@
    - DB 영속화가 필요하면 `SavedPaymentMethodPort` 구현체(JPA 등)를 Bean으로 등록하면 기본 인메모리 구현이 자동으로 대체됩니다.
    - KMS 등을 사용하려면 `BillingKeyCrypto` 구현체를 Bean으로 등록하면 기본 AES-GCM 구현이 대체됩니다.
 
-## 사내 `application.yml` 설정 예시
+## 사내 `application.yml` 설정 및 멀티 스토어 호출 예시
+
+멀티 스토어 환경에서는 가맹점별 `secretKey`를 `application.yml`에 고정하지 않고 공통 URL·타임아웃 및 암호화 키만 설정합니다.
 
 ```yaml
 nebp:
@@ -42,9 +44,19 @@ nebp:
         encryption-key: ${NEBP_PG_V2_ENCRYPTION_KEY} # Base64 인코딩 16/24/32 bytes AES 키
       tosspayments:
         base-url: https://api.tosspayments.com
-        secret-key: ${TOSS_PAYMENTS_SECRET_KEY}
         connect-timeout: 5s
         read-timeout: 20s
+```
+
+요청 시점에는 앞단(EVP 서비스)에서 스토어에 해당하는 키를 조회해 `PgCredentials`로 전달합니다.
+
+```java
+PgCredentials storeCredentials = PgCredentials.ofSecretKey(storeSecretKey);
+
+PaymentExecutionResult result = tossPaymentsAdapter.execute(
+        storeCredentials,
+        PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, paymentKey, orderId, expectedAmount, amount)
+);
 ```
 
 ## 빌드 및 테스트

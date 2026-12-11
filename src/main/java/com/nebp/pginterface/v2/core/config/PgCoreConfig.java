@@ -27,7 +27,7 @@ public class PgCoreConfig {
     @Bean("v2BillingKeyCrypto")
     @ConditionalOnMissingBean(BillingKeyCrypto.class)
     public BillingKeyCrypto billingKeyCrypto(
-            @Value("${nebp.pg.v2.security.encryption-key:${nebp.pg.v2.tosspayments.encryption-key:}}")
+            @Value("${nebp.pg.v2.security.encryption-key:}")
             String encryptionKey
     ) {
         return new AesGcmBillingKeyCrypto(encryptionKey);

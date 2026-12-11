@@ -7,19 +7,21 @@ import com.nebp.pginterface.v2.core.security.BillingKeyCrypto;
 import com.nebp.pginterface.v2.provider.tosspayments.adapter.TossPaymentsAdapter;
 import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsClient;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsProperties;
+import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsRestClientConfig;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.client.RestClient;
 
 /**
  * 사내 레거시 Bean({@code tossPaymentsClient}, {@code tossPaymentsAdapter})과
- * 신규 v2 Bean({@code v2*})이 동일 Spring 애플리케이션 컨텍스트에서 충돌 없이 공존하며
- * 설정 프로퍼티 마스킹이 정상 동작하는지 검증하는 통합 테스트입니다.
+ * 신규 v2 Bean({@code v2*})이 고정 시크릿 키 설정 없이도 동일 Spring 애플리케이션 컨텍스트에서
+ * 충돌 없이 공존하며 기본 프로퍼티 바인딩이 정상 동작하는지 검증하는 통합 테스트입니다.
  */
 @SpringBootTest(classes = {
         TestPgInterfaceApplication.class,
@@ -61,8 +63,8 @@ class PgContextCoexistenceTest {
     private TossPaymentsProperties properties;
 
     /**
-     * 레거시 Bean과 v2 Bean들이 동시에 컨텍스트에 등록되고 기본 프로퍼티 바인딩 및
-     * {@code toString()} 마스킹이 올바르게 적용되는지 검증합니다.
+     * {@code secret-key} 프로퍼티 없이도 레거시 Bean과 v2 Bean들이 동시에 컨텍스트에 등록되고
+     * 공통 기본 URL 및 타임아웃이 올바르게 바인딩되는지 검증합니다.
      */
     @Test
     void v2BeansCoexistWithoutCollidingWithLegacyBeanNames() {
@@ -78,9 +80,24 @@ class PgContextCoexistenceTest {
         assertThat(properties.baseUrl()).isEqualTo("https://api.tosspayments.com");
         assertThat(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(properties.readTimeout()).isEqualTo(Duration.ofSeconds(20));
-        assertThat(properties.toString())
-                .doesNotContain(properties.secretKey())
-                .contains("secretKey=[MASKED]")
-                .contains("encryptionKey=[MASKED]");
+    }
+
+    /**
+     * 호스트 앱에 {@code nebp.pg.v2.tosspayments.*} 설정 자체가 전혀 없더라도
+     * {@link TossPaymentsRestClientConfig}와 {@link TossPaymentsProperties}가 기본값으로
+     * 정상 기동되는지 검증합니다.
+     */
+    @Test
+    void tossPaymentsRestClientConfigStartsWithoutAnyTossPaymentsYamlProperties() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(TossPaymentsRestClientConfig.class)
+                .run(runnerContext -> {
+                    assertThat(runnerContext).hasNotFailed();
+                    assertThat(runnerContext).hasSingleBean(RestClient.class);
+                    TossPaymentsProperties bound = runnerContext.getBean(TossPaymentsProperties.class);
+                    assertThat(bound.baseUrl()).isEqualTo(TossPaymentsProperties.DEFAULT_BASE_URL);
+                    assertThat(bound.connectTimeout()).isEqualTo(TossPaymentsProperties.DEFAULT_CONNECT_TIMEOUT);
+                    assertThat(bound.readTimeout()).isEqualTo(TossPaymentsProperties.DEFAULT_READ_TIMEOUT);
+                });
     }
 }

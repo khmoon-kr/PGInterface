@@ -1,6 +1,7 @@
 package com.nebp.pginterface.v2.provider.tosspayments.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nebp.pginterface.v2.core.domain.PgCredentials;
 import com.nebp.pginterface.v2.core.support.SensitiveDataMasker;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingChargeRequest;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossBillingIssueRequest;
@@ -28,9 +29,10 @@ import org.springframework.web.client.RestClient;
  * 격리 구성된 {@code v2TossPaymentsRestClient}를 사용해 토스페이먼츠 v2 REST API를 직접 호출하는
  * HTTP 클라이언트 컴포넌트입니다.
  *
- * <p>일반결제 승인, 빌링키 발급, 빌링키 결제 승인, 결제 취소 및 주문 번호 기반 거래 조회 엔드포인트를
- * 제공하며, 경로 변수 검증, {@code Idempotency-Key} 헤더 부여 및 오류 응답의 {@link TossApiException} 변환을
- * 수행합니다.
+ * <p>멀티 스토어 환경에서 요청마다 전달받은 {@link PgCredentials}의 시크릿 키로 HTTP Basic
+ * {@code Authorization} 헤더를 동적 설정하며, 일반결제 승인, 빌링키 발급, 빌링키 결제 승인,
+ * 결제 취소, 주문 번호 기반 거래 조회, 경로 변수 검증, {@code Idempotency-Key} 헤더 부여 및
+ * 오류 응답의 {@link TossApiException} 변환을 수행합니다.
  */
 @Component("v2TossPaymentsClient")
 public class TossPaymentsClient {
@@ -58,15 +60,21 @@ public class TossPaymentsClient {
     /**
      * 결제창 인증이 완료된 일반결제를 승인하기 위해 {@code POST /v1/payments/confirm}을 호출합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param request 결제 승인 요청 DTO
      * @param idempotencyKey 멱등성 보장을 위한 {@code Idempotency-Key} 헤더 값(선택)
      * @return 승인 결과 {@link TossPaymentResponse}
      */
-    public TossPaymentResponse confirm(TossConfirmRequest request, String idempotencyKey) {
+    public TossPaymentResponse confirm(
+            PgCredentials credentials,
+            TossConfirmRequest request,
+            String idempotencyKey
+    ) {
+        String secretKey = extractBasicAuthSecretKey(credentials);
         Objects.requireNonNull(request, "request must not be null");
         return restClient.post()
                 .uri("/v1/payments/confirm")
-                .headers(headers -> applyIdempotencyKey(headers, idempotencyKey))
+                .headers(headers -> applyHeaders(headers, secretKey, idempotencyKey))
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
@@ -77,13 +85,19 @@ public class TossPaymentsClient {
      * 1회성 {@code authKey}를 이용해 자동결제용 빌링키를 발급받기 위해
      * {@code POST /v1/billing/authorizations/issue}를 호출합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param request 빌링키 발급 요청 DTO
      * @return 발급된 빌링키 및 결제수단 상세 {@link TossBillingIssueResponse}
      */
-    public TossBillingIssueResponse issueBillingKey(TossBillingIssueRequest request) {
+    public TossBillingIssueResponse issueBillingKey(
+            PgCredentials credentials,
+            TossBillingIssueRequest request
+    ) {
+        String secretKey = extractBasicAuthSecretKey(credentials);
         Objects.requireNonNull(request, "request must not be null");
         return restClient.post()
                 .uri("/v1/billing/authorizations/issue")
+                .headers(headers -> applyHeaders(headers, secretKey, null))
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
@@ -93,21 +107,24 @@ public class TossPaymentsClient {
     /**
      * 발급받은 빌링키로 자동결제를 승인하기 위해 {@code POST /v1/billing/{billingKey}}를 호출합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param billingKey 복호화된 평문 빌링키(호출 전 경로 세그먼트 안전성 검증 수행)
      * @param request 빌링 결제 요청 DTO
      * @param idempotencyKey 멱등성 보장을 위한 {@code Idempotency-Key} 헤더 값(선택)
      * @return 결제 승인 결과 {@link TossPaymentResponse}
      */
     public TossPaymentResponse chargeBilling(
+            PgCredentials credentials,
             String billingKey,
             TossBillingChargeRequest request,
             String idempotencyKey
     ) {
+        String secretKey = extractBasicAuthSecretKey(credentials);
         requireSafePathSegment(billingKey, "billingKey");
         Objects.requireNonNull(request, "request must not be null");
         return restClient.post()
                 .uri("/v1/billing/{billingKey}", billingKey)
-                .headers(headers -> applyIdempotencyKey(headers, idempotencyKey))
+                .headers(headers -> applyHeaders(headers, secretKey, idempotencyKey))
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
@@ -118,21 +135,24 @@ public class TossPaymentsClient {
      * 기존 승인 거래의 전액 또는 부분 취소를 요청하기 위해
      * {@code POST /v1/payments/{paymentKey}/cancel}을 호출합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param paymentKey 취소할 거래의 PG 결제 키(호출 전 경로 세그먼트 안전성 검증 수행)
      * @param request 취소 사유 및 금액을 담은 {@link TossCancelRequest}
      * @param idempotencyKey 멱등성 보장을 위한 {@code Idempotency-Key} 헤더 값(선택)
      * @return 취소 반영 결과 {@link TossPaymentResponse}
      */
     public TossPaymentResponse cancel(
+            PgCredentials credentials,
             String paymentKey,
             TossCancelRequest request,
             String idempotencyKey
     ) {
+        String secretKey = extractBasicAuthSecretKey(credentials);
         requireSafePathSegment(paymentKey, "paymentKey");
         Objects.requireNonNull(request, "request must not be null");
         return restClient.post()
                 .uri("/v1/payments/{paymentKey}/cancel", paymentKey)
-                .headers(headers -> applyIdempotencyKey(headers, idempotencyKey))
+                .headers(headers -> applyHeaders(headers, secretKey, idempotencyKey))
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
@@ -143,25 +163,53 @@ public class TossPaymentsClient {
      * 가맹점 주문 번호 기준으로 PG 거래 현재 상태를 조회하기 위해
      * {@code GET /v1/payments/orders/{orderId}}를 호출합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param orderId 조회할 주문 번호(호출 전 경로 세그먼트 안전성 검증 수행)
      * @return 조회된 거래 상태 {@link TossPaymentResponse}
      */
-    public TossPaymentResponse getPaymentByOrderId(String orderId) {
+    public TossPaymentResponse getPaymentByOrderId(PgCredentials credentials, String orderId) {
+        String secretKey = extractBasicAuthSecretKey(credentials);
         requireSafePathSegment(orderId, "orderId");
         return restClient.get()
                 .uri("/v1/payments/orders/{orderId}", orderId)
+                .headers(headers -> applyHeaders(headers, secretKey, null))
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::handleErrorResponse)
                 .body(TossPaymentResponse.class);
     }
 
     /**
-     * 멱등 키 문자열이 비어 있지 않은 경우 요청 헤더에 {@code Idempotency-Key}를 설정합니다.
+     * {@link PgCredentials}에서 Basic Auth에 사용할 시크릿 키를 추출하고
+     * 공백·콜론({@code :})·제어 문자가 포함되지 않았는지 검증합니다.
+     *
+     * @param credentials 검증할 동적 인증 정보
+     * @return 검증된 시크릿 키 문자열
+     */
+    private static String extractBasicAuthSecretKey(PgCredentials credentials) {
+        Objects.requireNonNull(credentials, "credentials must not be null");
+        String secretKey = credentials.secretKey();
+        if (!StringUtils.hasText(secretKey) || secretKey.indexOf(':') >= 0) {
+            throw new IllegalArgumentException("secretKey contains invalid characters or is blank");
+        }
+        for (int i = 0; i < secretKey.length(); i++) {
+            char ch = secretKey.charAt(i);
+            if (Character.isWhitespace(ch) || Character.isISOControl(ch)) {
+                throw new IllegalArgumentException("secretKey contains invalid characters or is blank");
+            }
+        }
+        return secretKey;
+    }
+
+    /**
+     * 요청 단위 HTTP Basic {@code Authorization} 헤더를 설정하고, 멱등 키가 존재하면
+     * {@code Idempotency-Key} 헤더를 함께 지정합니다.
      *
      * @param headers 수정할 HTTP 요청 헤더
-     * @param idempotencyKey 설정할 멱등 키 문자열
+     * @param secretKey 스토어별 PG API 시크릿 키
+     * @param idempotencyKey 설정할 멱등 키 문자열(선택)
      */
-    private void applyIdempotencyKey(HttpHeaders headers, String idempotencyKey) {
+    private void applyHeaders(HttpHeaders headers, String secretKey, String idempotencyKey) {
+        headers.setBasicAuth(secretKey, "", StandardCharsets.UTF_8);
         if (StringUtils.hasText(idempotencyKey)) {
             headers.set(IDEMPOTENCY_KEY_HEADER, idempotencyKey);
         }

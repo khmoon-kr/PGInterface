@@ -1,33 +1,27 @@
 package com.nebp.pginterface.v2.provider.tosspayments.config;
 
-import jakarta.validation.constraints.NotBlank;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Locale;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
-import org.springframework.validation.annotation.Validated;
 
 /**
- * 토스페이먼츠 v2 API 연동에 필요한 엔드포인트, 시크릿 키, HTTP 타임아웃 및 선택적 암호화 키를
+ * 토스페이먼츠 v2 API 연동의 공통 엔드포인트와 HTTP 타임아웃 설정을
  * {@code nebp.pg.v2.tosspayments} 프리픽스로 바인딩하는 설정 프로퍼티 레코드입니다.
  *
- * <p>{@link #toString()} 출력 시 {@code secretKey}와 {@code encryptionKey}는 {@code [MASKED]}로 가려집니다.
+ * <p>멀티 스토어 환경에서는 가맹점마다 API 인증 키가 달라지므로 시크릿 키를 설정 파일에
+ * 고정하지 않고 요청마다 {@link com.nebp.pginterface.v2.core.domain.PgCredentials}로 전달받습니다.
  *
  * @param baseUrl 토스페이먼츠 API 기본 URL(기본값: {@value #DEFAULT_BASE_URL})
- * @param secretKey 토스페이먼츠 API 인증용 시크릿 키
  * @param connectTimeout TCP 연결 타임아웃(양수, 기본값 5초)
  * @param readTimeout HTTP 응답 읽기 타임아웃(양수, 기본값 20초)
- * @param encryptionKey 빌링키 암호화용 대체 키 설정(선택)
  */
-@Validated
 @ConfigurationProperties(prefix = "nebp.pg.v2.tosspayments")
 public record TossPaymentsProperties(
         @DefaultValue(DEFAULT_BASE_URL) String baseUrl,
-        @NotBlank String secretKey,
         @DefaultValue("5s") Duration connectTimeout,
-        @DefaultValue("20s") Duration readTimeout,
-        String encryptionKey
+        @DefaultValue("20s") Duration readTimeout
 ) {
 
     /** 기본 토스페이먼츠 API 운영 엔드포인트 URL */
@@ -65,21 +59,5 @@ public record TossPaymentsProperties(
         if (readTimeout.isZero() || readTimeout.isNegative()) {
             throw new IllegalArgumentException("readTimeout must be positive: " + readTimeout);
         }
-    }
-
-    /**
-     * 시크릿 키와 암호화 키를 {@code [MASKED]} 처리해 안전한 프로퍼티 문자열을 반환합니다.
-     *
-     * @return 민감 키가 마스킹된 설정 요약 문자열
-     */
-    @Override
-    public String toString() {
-        return "TossPaymentsProperties["
-                + "baseUrl=" + baseUrl
-                + ", secretKey=[MASKED]"
-                + ", connectTimeout=" + connectTimeout
-                + ", readTimeout=" + readTimeout
-                + ", encryptionKey=[MASKED]"
-                + ']';
     }
 }

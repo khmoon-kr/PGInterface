@@ -13,6 +13,7 @@ import com.nebp.pginterface.v2.core.domain.InMemorySavedPaymentMethodRepository;
 import com.nebp.pginterface.v2.core.domain.PaymentExecutionResult;
 import com.nebp.pginterface.v2.core.domain.PaymentIntentCommand;
 import com.nebp.pginterface.v2.core.domain.PaymentResultStatus;
+import com.nebp.pginterface.v2.core.domain.PgCredentials;
 import com.nebp.pginterface.v2.core.domain.ReconcileState;
 import com.nebp.pginterface.v2.core.domain.SavedPaymentMethod;
 import com.nebp.pginterface.v2.core.domain.SavedPaymentMethodStatus;
@@ -43,13 +44,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.client.ResourceAccessException;
 
 /**
- * {@link TossPaymentsAdapter}의 실행 모드 라우팅, 금액 검증, 멱등 복구, 미확정({@code UNKNOWN})
- * 보호, 빌링키 암호화 저장·비활성화 및 마스킹 처리를 검증하는 단위 테스트입니다.
+ * {@link TossPaymentsAdapter}의 스토어별 동적 인증 키({@link PgCredentials}) 전달,
+ * 실행 모드 라우팅, 금액 검증, 멱등 복구, 미확정({@code UNKNOWN}) 보호,
+ * 빌링키 암호화 저장·비활성화 및 마스킹 처리를 검증하는 단위 테스트입니다.
  */
 @ExtendWith(MockitoExtension.class)
 class TossPaymentsAdapterTest {
 
     private static final String TEST_AES_KEY_BASE64 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+    private static final PgCredentials STORE_A_CREDENTIALS = PgCredentials.ofSecretKey("test_sk_store_a_111");
+    private static final PgCredentials STORE_B_CREDENTIALS = PgCredentials.ofSecretKey("test_sk_store_b_222");
 
     @Mock
     private TossPaymentsClient client;
@@ -77,10 +81,11 @@ class TossPaymentsAdapterTest {
         TossPaymentResponse tossPayResp = doneResponse(
                 "pk_tosspay", "ORD-1", 15000L, new TossEasyPayInfo("토스페이", 15000L, 0L), null
         );
-        when(client.confirm(new TossConfirmRequest("pk_tosspay", "ORD-1", 15000L), "ORD-1"))
+        when(client.confirm(STORE_A_CREDENTIALS, new TossConfirmRequest("pk_tosspay", "ORD-1", 15000L), "ORD-1"))
                 .thenReturn(tossPayResp);
 
         PaymentExecutionResult tossPayResult = adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_tosspay", "ORD-1", 15000L, 15000L)
         );
         assertThat(tossPayResult.status()).isEqualTo(PaymentResultStatus.APPROVED);
@@ -94,10 +99,11 @@ class TossPaymentsAdapterTest {
         TossPaymentResponse quickResp = doneResponse(
                 "pk_quick", "ORD-2", 20000L, null, new TossTransferInfo("20", "COMPLETED")
         );
-        when(client.confirm(new TossConfirmRequest("pk_quick", "ORD-2", 20000L), "ORD-2"))
+        when(client.confirm(STORE_A_CREDENTIALS, new TossConfirmRequest("pk_quick", "ORD-2", 20000L), "ORD-2"))
                 .thenReturn(quickResp);
 
         PaymentExecutionResult quickResult = adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.payNow(EbpPaymentMethodType.QUICK_TRANSFER, "pk_quick", "ORD-2", 20000L, 20000L)
         );
         assertThat(quickResult.status()).isEqualTo(PaymentResultStatus.APPROVED);
@@ -117,7 +123,7 @@ class TossPaymentsAdapterTest {
                 EbpPaymentMethodType.TOSSPAY, "pk_1", "ORD-MISMATCH", 15000L, 1000L
         );
 
-        assertThatThrownBy(() -> adapter.execute(tamperedIntent))
+        assertThatThrownBy(() -> adapter.execute(STORE_A_CREDENTIALS, tamperedIntent))
                 .isInstanceOf(PaymentAmountMismatchException.class)
                 .satisfies(ex -> {
                     PaymentAmountMismatchException mismatch = (PaymentAmountMismatchException) ex;
@@ -143,10 +149,11 @@ class TossPaymentsAdapterTest {
                 new TossTransferInfo("20", null),
                 null
         );
-        when(client.issueBillingKey(new TossBillingIssueRequest("auth_1", "CUST-100")))
+        when(client.issueBillingKey(STORE_A_CREDENTIALS, new TossBillingIssueRequest("auth_1", "CUST-100")))
                 .thenReturn(issueResponse);
 
         PaymentExecutionResult result = adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.registerMethodOnly(EbpPaymentMethodType.QUICK_TRANSFER, "auth_1", "CUST-100")
         );
 
@@ -160,7 +167,7 @@ class TossPaymentsAdapterTest {
         assertThat(saved.encryptedBillingKey()).isNotEqualTo("plain_billing_key_1");
         assertThat(crypto.decrypt(saved.encryptedBillingKey())).isEqualTo("plain_billing_key_1");
 
-        verify(client).issueBillingKey(new TossBillingIssueRequest("auth_1", "CUST-100"));
+        verify(client).issueBillingKey(STORE_A_CREDENTIALS, new TossBillingIssueRequest("auth_1", "CUST-100"));
     }
 
     /**
@@ -176,19 +183,21 @@ class TossPaymentsAdapterTest {
                 new TossTransferInfo("88", null),
                 null
         );
-        when(client.issueBillingKey(new TossBillingIssueRequest("auth_b", "CUST-200")))
+        when(client.issueBillingKey(STORE_A_CREDENTIALS, new TossBillingIssueRequest("auth_b", "CUST-200")))
                 .thenReturn(issueResponse);
 
         TossPaymentResponse chargeResponse = doneResponse(
                 "pk_case_b", "ORD-CASE-B", 30000L, null, new TossTransferInfo("88", "COMPLETED")
         );
         when(client.chargeBilling(
+                eq(STORE_A_CREDENTIALS),
                 eq("plain_billing_key_case_b"),
                 eq(new TossBillingChargeRequest("CUST-200", 30000L, "ORD-CASE-B", "첫 구독 결제", "a@b.com", "김철수")),
                 eq("ORD-CASE-B")
         )).thenReturn(chargeResponse);
 
         PaymentExecutionResult result = adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.registerMethodAndCharge(
                         EbpPaymentMethodType.QUICK_TRANSFER,
                         "auth_b",
@@ -230,12 +239,14 @@ class TossPaymentsAdapterTest {
                 "pk_saved_1", "ORD-SAVED-1", 12000L, null, new TossTransferInfo("20", "COMPLETED")
         );
         when(client.chargeBilling(
+                eq(STORE_A_CREDENTIALS),
                 eq("stored_billing_key_abc"),
                 eq(new TossBillingChargeRequest("CUST-300", 12000L, "ORD-SAVED-1", "월정액", "u@e.com", "홍길동")),
                 eq("ORD-SAVED-1")
         )).thenReturn(chargeResponse);
 
         PaymentExecutionResult result = adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.chargeSaved(
                         EbpPaymentMethodType.QUICK_TRANSFER,
                         stored.id(),
@@ -260,39 +271,43 @@ class TossPaymentsAdapterTest {
      */
     @Test
     void timeoutAnd5xxReturnUnknownPendingReconcileAndReconcileResolvesStatus() {
-        when(client.confirm(any(), eq("ORD-TIMEOUT")))
+        when(client.confirm(eq(STORE_A_CREDENTIALS), any(), eq("ORD-TIMEOUT")))
                 .thenThrow(new ResourceAccessException("Read timed out", new SocketTimeoutException("Read timed out")));
 
         PaymentExecutionResult timeoutResult = adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_to", "ORD-TIMEOUT", 15000L, 15000L)
         );
         assertThat(timeoutResult.status()).isEqualTo(PaymentResultStatus.UNKNOWN);
         assertThat(timeoutResult.reconcileState()).isEqualTo(ReconcileState.PENDING_RECONCILE);
 
-        when(client.confirm(any(), eq("ORD-5XX")))
+        when(client.confirm(eq(STORE_A_CREDENTIALS), any(), eq("ORD-5XX")))
                 .thenThrow(new TossApiException(HttpStatus.SERVICE_UNAVAILABLE, "PROVIDER_ERROR", "일시 장애"));
 
         PaymentExecutionResult serverErrResult = adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.payNow(EbpPaymentMethodType.QUICK_TRANSFER, "pk_5xx", "ORD-5XX", 15000L, 15000L)
         );
         assertThat(serverErrResult.status()).isEqualTo(PaymentResultStatus.UNKNOWN);
         assertThat(serverErrResult.reconcileState()).isEqualTo(ReconcileState.PENDING_RECONCILE);
 
-        when(client.cancel(eq("pk_cancel"), any(TossCancelRequest.class), eq("CAN-TO")))
+        when(client.cancel(eq(STORE_A_CREDENTIALS), eq("pk_cancel"), any(TossCancelRequest.class), eq("CAN-TO")))
                 .thenThrow(new ResourceAccessException("Read timed out"));
-        PaymentExecutionResult cancelTimeoutResult = adapter.cancel("pk_cancel", "ORD-CAN", "고객 취소", null, "CAN-TO");
+        PaymentExecutionResult cancelTimeoutResult = adapter.cancel(
+                STORE_A_CREDENTIALS, "pk_cancel", "ORD-CAN", "고객 취소", null, "CAN-TO"
+        );
         assertThat(cancelTimeoutResult.status()).isEqualTo(PaymentResultStatus.UNKNOWN);
         assertThat(cancelTimeoutResult.reconcileState()).isEqualTo(ReconcileState.PENDING_RECONCILE);
 
-        when(client.getPaymentByOrderId("ORD-TIMEOUT"))
+        when(client.getPaymentByOrderId(STORE_A_CREDENTIALS, "ORD-TIMEOUT"))
                 .thenReturn(doneResponse("pk_to", "ORD-TIMEOUT", 15000L, null, null));
-        PaymentExecutionResult reconciled = adapter.reconcileByOrderId("ORD-TIMEOUT");
+        PaymentExecutionResult reconciled = adapter.reconcileByOrderId(STORE_A_CREDENTIALS, "ORD-TIMEOUT");
         assertThat(reconciled.status()).isEqualTo(PaymentResultStatus.APPROVED);
         assertThat(reconciled.reconcileState()).isEqualTo(ReconcileState.CONFIRMED);
 
-        when(client.getPaymentByOrderId("ORD-MISSING"))
+        when(client.getPaymentByOrderId(STORE_A_CREDENTIALS, "ORD-MISSING"))
                 .thenThrow(new TossApiException(HttpStatus.NOT_FOUND, "NOT_FOUND_PAYMENT", "존재하지 않는 결제입니다."));
-        PaymentExecutionResult notFound = adapter.reconcileByOrderId("ORD-MISSING");
+        PaymentExecutionResult notFound = adapter.reconcileByOrderId(STORE_A_CREDENTIALS, "ORD-MISSING");
         assertThat(notFound.status()).isEqualTo(PaymentResultStatus.NOT_FOUND);
         assertThat(notFound.reconcileState()).isEqualTo(ReconcileState.CONFIRMED);
     }
@@ -302,12 +317,13 @@ class TossPaymentsAdapterTest {
      */
     @Test
     void alreadyProcessedPaymentTriggersIdempotentOrderLookup() {
-        when(client.confirm(any(), eq("ORD-DUP")))
+        when(client.confirm(eq(STORE_A_CREDENTIALS), any(), eq("ORD-DUP")))
                 .thenThrow(new TossApiException(HttpStatus.BAD_REQUEST, "ALREADY_PROCESSED_PAYMENT", "이미 처리된 결제"));
-        when(client.getPaymentByOrderId("ORD-DUP"))
+        when(client.getPaymentByOrderId(STORE_A_CREDENTIALS, "ORD-DUP"))
                 .thenReturn(doneResponse("pk_dup", "ORD-DUP", 15000L, null, null));
 
         PaymentExecutionResult result = adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_dup", "ORD-DUP", 15000L, 15000L)
         );
 
@@ -333,10 +349,11 @@ class TossPaymentsAdapterTest {
                 OffsetDateTime.now()
         ));
 
-        when(client.chargeBilling(eq("dead_billing_key"), any(), eq("ORD-DEAD-1")))
+        when(client.chargeBilling(eq(STORE_A_CREDENTIALS), eq("dead_billing_key"), any(), eq("ORD-DEAD-1")))
                 .thenThrow(new TossApiException(HttpStatus.BAD_REQUEST, "INVALID_BILLING_KEY", "유효하지 않은 빌링키"));
 
         assertThatThrownBy(() -> adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.chargeSaved(
                         EbpPaymentMethodType.QUICK_TRANSFER,
                         "pm_dead_1",
@@ -368,10 +385,11 @@ class TossPaymentsAdapterTest {
                 SavedPaymentMethodStatus.ACTIVE,
                 OffsetDateTime.now()
         ));
-        when(client.chargeBilling(eq("deleted_billing_key"), any(), eq("ORD-DEAD-2")))
+        when(client.chargeBilling(eq(STORE_A_CREDENTIALS), eq("deleted_billing_key"), any(), eq("ORD-DEAD-2")))
                 .thenThrow(new TossApiException(HttpStatus.BAD_REQUEST, "DELETED_BILLING_KEY", "삭제된 빌링키"));
 
         assertThatThrownBy(() -> adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.chargeSaved(
                         EbpPaymentMethodType.QUICK_TRANSFER,
                         "pm_dead_2",
@@ -398,10 +416,10 @@ class TossPaymentsAdapterTest {
      */
     @Test
     void businessErrorCodesMapToExpectedActions() {
-        when(client.cancel(eq("pk_old"), any(), eq("CAN-1")))
+        when(client.cancel(eq(STORE_A_CREDENTIALS), eq("pk_old"), any(), eq("CAN-1")))
                 .thenThrow(new TossApiException(HttpStatus.BAD_REQUEST, "NOT_CANCELABLE_PAYMENT", "취소 가능 기한 경과"));
 
-        assertThatThrownBy(() -> adapter.cancel("pk_old", "ORD-OLD", "취소", null, "CAN-1"))
+        assertThatThrownBy(() -> adapter.cancel(STORE_A_CREDENTIALS, "pk_old", "ORD-OLD", "취소", null, "CAN-1"))
                 .isInstanceOf(PgBusinessException.class)
                 .satisfies(ex -> {
                     PgBusinessException biz = (PgBusinessException) ex;
@@ -409,18 +427,19 @@ class TossPaymentsAdapterTest {
                     assertThat(biz.getRecommendedAction()).isEqualTo(PaymentErrorAction.FALLBACK_MANUAL_REFUND);
                 });
 
-        when(client.cancel(eq("pk_amt"), any(), eq("CAN-2")))
+        when(client.cancel(eq(STORE_A_CREDENTIALS), eq("pk_amt"), any(), eq("CAN-2")))
                 .thenThrow(new TossApiException(HttpStatus.BAD_REQUEST, "NOT_CANCELABLE_AMOUNT", "취소 금액 초과"));
 
-        assertThatThrownBy(() -> adapter.cancel("pk_amt", "ORD-AMT", "취소", 999999L, "CAN-2"))
+        assertThatThrownBy(() -> adapter.cancel(STORE_A_CREDENTIALS, "pk_amt", "ORD-AMT", "취소", 999999L, "CAN-2"))
                 .isInstanceOf(PgBusinessException.class)
                 .satisfies(ex -> assertThat(((PgBusinessException) ex).getRecommendedAction())
                         .isEqualTo(PaymentErrorAction.FALLBACK_MANUAL_REFUND));
 
-        when(client.confirm(any(), eq("ORD-EXP")))
+        when(client.confirm(eq(STORE_A_CREDENTIALS), any(), eq("ORD-EXP")))
                 .thenThrow(new TossApiException(HttpStatus.NOT_FOUND, "NOT_FOUND_PAYMENT_SESSION", "만료된 결제 세션"));
 
         assertThatThrownBy(() -> adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_exp", "ORD-EXP", 10000L, 10000L)
         ))
                 .isInstanceOf(PgBusinessException.class)
@@ -430,10 +449,11 @@ class TossPaymentsAdapterTest {
                     assertThat(biz.getRecommendedAction()).isEqualTo(PaymentErrorAction.REINITIATE_PAYMENT);
                 });
 
-        when(client.issueBillingKey(any()))
+        when(client.issueBillingKey(eq(STORE_A_CREDENTIALS), any()))
                 .thenThrow(new TossApiException(HttpStatus.BAD_REQUEST, "PROVIDER_ERROR", "은행망 일시 오류"));
 
         assertThatThrownBy(() -> adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.registerMethodOnly(EbpPaymentMethodType.QUICK_TRANSFER, "auth_err", "CUST-ERR")
         ))
                 .isInstanceOf(PgBusinessException.class)
@@ -461,12 +481,13 @@ class TossPaymentsAdapterTest {
                 OffsetDateTime.now()
         ));
 
-        when(client.chargeBilling(eq("stored_secret_bk_999"), any(), eq("ORD-BK-TO")))
+        when(client.chargeBilling(eq(STORE_A_CREDENTIALS), eq("stored_secret_bk_999"), any(), eq("ORD-BK-TO")))
                 .thenThrow(new ResourceAccessException(
                         "I/O error on POST request for \"https://api.tosspayments.com/v1/billing/stored_secret_bk_999\": Read timed out"
                 ));
 
         PaymentExecutionResult result = adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.chargeSaved(
                         EbpPaymentMethodType.QUICK_TRANSFER,
                         "pm_timeout_bk",
@@ -493,12 +514,13 @@ class TossPaymentsAdapterTest {
      */
     @Test
     void alreadyProcessedPaymentWithMismatchedTotalAmountThrowsAmountMismatch() {
-        when(client.confirm(any(), eq("ORD-DUP-TAMPER")))
+        when(client.confirm(eq(STORE_A_CREDENTIALS), any(), eq("ORD-DUP-TAMPER")))
                 .thenThrow(new TossApiException(HttpStatus.BAD_REQUEST, "ALREADY_PROCESSED_PAYMENT", "이미 처리된 결제"));
-        when(client.getPaymentByOrderId("ORD-DUP-TAMPER"))
+        when(client.getPaymentByOrderId(STORE_A_CREDENTIALS, "ORD-DUP-TAMPER"))
                 .thenReturn(doneResponse("pk_dup_tamper", "ORD-DUP-TAMPER", 1000L, null, null));
 
         assertThatThrownBy(() -> adapter.execute(
+                STORE_A_CREDENTIALS,
                 PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_dup_tamper", "ORD-DUP-TAMPER", 15000L, 15000L)
         ))
                 .isInstanceOf(PaymentAmountMismatchException.class)
@@ -507,6 +529,58 @@ class TossPaymentsAdapterTest {
                     assertThat(mismatch.getExpectedAmount()).isEqualTo(15000L);
                     assertThat(mismatch.getActualAmount()).isEqualTo(1000L);
                 });
+    }
+
+    /**
+     * 멀티 스토어 환경에서 스토어 A와 스토어 B의 {@link PgCredentials}가 각각 정확히 전달되며,
+     * {@code ALREADY_PROCESSED_PAYMENT} 발생 시 후속 {@code getPaymentByOrderId} 멱등 조회에도
+     * 해당 스토어의 {@link PgCredentials}가 유지되는지 검증합니다.
+     */
+    @Test
+    void multiStoreRoutesCredentialsPerStoreIncludingIdempotentLookup() {
+        when(client.confirm(eq(STORE_A_CREDENTIALS), any(), eq("ORD-MULTI-A")))
+                .thenReturn(doneResponse("pk_multi_a", "ORD-MULTI-A", 11000L, null, null));
+
+        when(client.confirm(eq(STORE_B_CREDENTIALS), any(), eq("ORD-MULTI-B")))
+                .thenThrow(new TossApiException(HttpStatus.BAD_REQUEST, "ALREADY_PROCESSED_PAYMENT", "이미 처리된 결제"));
+        when(client.getPaymentByOrderId(STORE_B_CREDENTIALS, "ORD-MULTI-B"))
+                .thenReturn(doneResponse("pk_multi_b", "ORD-MULTI-B", 22000L, null, null));
+
+        PaymentExecutionResult resultA = adapter.execute(
+                STORE_A_CREDENTIALS,
+                PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_multi_a", "ORD-MULTI-A", 11000L, 11000L)
+        );
+        PaymentExecutionResult resultB = adapter.execute(
+                STORE_B_CREDENTIALS,
+                PaymentIntentCommand.payNow(EbpPaymentMethodType.TOSSPAY, "pk_multi_b", "ORD-MULTI-B", 22000L, 22000L)
+        );
+
+        assertThat(resultA.status()).isEqualTo(PaymentResultStatus.APPROVED);
+        assertThat(resultB.status()).isEqualTo(PaymentResultStatus.APPROVED);
+        verify(client).confirm(STORE_A_CREDENTIALS, new TossConfirmRequest("pk_multi_a", "ORD-MULTI-A", 11000L), "ORD-MULTI-A");
+        verify(client).confirm(STORE_B_CREDENTIALS, new TossConfirmRequest("pk_multi_b", "ORD-MULTI-B", 22000L), "ORD-MULTI-B");
+        verify(client).getPaymentByOrderId(STORE_B_CREDENTIALS, "ORD-MULTI-B");
+    }
+
+    /**
+     * {@code execute}, {@code cancel}, {@code reconcileByOrderId} 호출 시
+     * {@code credentials}가 {@code null}이면 PG API를 호출하기 전에 {@link NullPointerException}이
+     * 발생하는지 검증합니다.
+     */
+    @Test
+    void nullCredentialsThrowsBeforeCallingClient() {
+        PaymentIntentCommand intent = PaymentIntentCommand.payNow(
+                EbpPaymentMethodType.TOSSPAY, "pk_null", "ORD-NULL", 10000L, 10000L
+        );
+
+        assertThatThrownBy(() -> adapter.execute(null, intent))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> adapter.cancel(null, "pk_null", "ORD-NULL", "취소", null, "REQ-1"))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> adapter.reconcileByOrderId(null, "ORD-NULL"))
+                .isInstanceOf(NullPointerException.class);
+
+        verifyNoInteractions(client);
     }
 
     /**

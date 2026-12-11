@@ -4,6 +4,7 @@ import com.nebp.pginterface.v2.core.domain.EbpPaymentMethodType;
 import com.nebp.pginterface.v2.core.domain.PaymentExecutionResult;
 import com.nebp.pginterface.v2.core.domain.PaymentIntentCommand;
 import com.nebp.pginterface.v2.core.domain.PaymentResultStatus;
+import com.nebp.pginterface.v2.core.domain.PgCredentials;
 import com.nebp.pginterface.v2.core.domain.SavedPaymentMethod;
 import com.nebp.pginterface.v2.core.domain.SavedPaymentMethodPort;
 import com.nebp.pginterface.v2.core.domain.SavedPaymentMethodStatus;
@@ -29,14 +30,16 @@ import org.springframework.web.client.ResourceAccessException;
 
 /**
  * 코어 도메인의 결제 실행 커맨드({@link PaymentIntentCommand}), 취소 및 주문 대사 요청을
- * 토스페이먼츠 API 흐름으로 오케스트레이션하는 서비스 어댑터입니다.
+ * 스토어별 동적 인증 정보({@link PgCredentials})와 함께 토스페이먼츠 API 흐름으로 오케스트레이션하는
+ * 서비스 어댑터입니다.
  *
  * <p>주요 책임은 다음과 같습니다.
  * <ul>
+ *   <li>요청마다 전달받은 {@link PgCredentials} 검증 및 승인·수단등록·과금·취소·대사 전 경로 전파</li>
  *   <li>실행 모드({@code PAY_NOW}, {@code REGISTER_METHOD}, {@code CHARGE_SAVED})별 플로우 라우팅</li>
  *   <li>PG 호출 전·후 원장 금액({@code expectedAmount}) 일치 검증 및 승인 상태({@code DONE}) 검증</li>
  *   <li>타임아웃·{@code 5xx} 발생 시 실패로 확정하지 않고 {@code UNKNOWN}({@code PENDING_RECONCILE}) 반환</li>
- *   <li>{@code ALREADY_PROCESSED_PAYMENT} 수신 시 주문 번호 조회를 통한 멱등 복구</li>
+ *   <li>{@code ALREADY_PROCESSED_PAYMENT} 수신 시 동일 {@link PgCredentials}로 주문 번호 조회 멱등 복구</li>
  *   <li>발급된 빌링키 암호화 저장 및 무효·삭제 빌링키 에러 시 수단 {@code INACTIVE} 전환</li>
  * </ul>
  */
@@ -66,21 +69,24 @@ public class TossPaymentsAdapter {
     }
 
     /**
-     * 결제 의도 커맨드의 실행 모드({@code PAY_NOW}, {@code REGISTER_METHOD}, {@code CHARGE_SAVED})에 따라
+     * 앞단에서 전달받은 스토어별 인증 정보({@link PgCredentials})와 결제 의도 커맨드의
+     * 실행 모드({@code PAY_NOW}, {@code REGISTER_METHOD}, {@code CHARGE_SAVED})에 따라
      * 적절한 토스페이먼츠 결제·수단등록 플로우를 실행합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param intent 실행할 결제 의도 커맨드
      * @return 표준화된 {@link PaymentExecutionResult}
      */
-    public PaymentExecutionResult execute(PaymentIntentCommand intent) {
+    public PaymentExecutionResult execute(PgCredentials credentials, PaymentIntentCommand intent) {
+        validateCredentials(credentials);
         Objects.requireNonNull(intent, "intent must not be null");
         Objects.requireNonNull(intent.methodType(), "methodType must not be null");
         Objects.requireNonNull(intent.mode(), "mode must not be null");
 
         return switch (intent.mode()) {
-            case PAY_NOW -> executePayNow(intent);
-            case REGISTER_METHOD -> executeRegisterMethod(intent);
-            case CHARGE_SAVED -> executeChargeSaved(intent);
+            case PAY_NOW -> executePayNow(credentials, intent);
+            case REGISTER_METHOD -> executeRegisterMethod(credentials, intent);
+            case CHARGE_SAVED -> executeChargeSaved(credentials, intent);
         };
     }
 
@@ -88,6 +94,7 @@ public class TossPaymentsAdapter {
      * 기존 승인 거래의 전액 취소 또는 부분 취소를 요청하고, 네트워크 오류·{@code 5xx} 시
      * 대사 대기({@code UNKNOWN}) 상태를 반환합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param paymentKey 취소할 거래의 PG 결제 키
      * @param orderId 연관 가맹점 주문 번호(미확정 결과 기록용)
      * @param cancelReason 취소 사유
@@ -96,12 +103,14 @@ public class TossPaymentsAdapter {
      * @return 취소 확정 또는 미확정 상태의 {@link PaymentExecutionResult}
      */
     public PaymentExecutionResult cancel(
+            PgCredentials credentials,
             String paymentKey,
             String orderId,
             String cancelReason,
             Long cancelAmount,
             String cancelRequestId
     ) {
+        validateCredentials(credentials);
         requireNonBlank(paymentKey, "paymentKey");
         requireNonBlank(cancelReason, "cancelReason");
         if (cancelAmount != null && cancelAmount <= 0) {
@@ -118,7 +127,7 @@ public class TossPaymentsAdapter {
                 : TossCancelRequest.partialCancel(cancelReason, cancelAmount);
 
         try {
-            TossPaymentResponse response = client.cancel(paymentKey, request, cancelRequestId);
+            TossPaymentResponse response = client.cancel(credentials, paymentKey, request, cancelRequestId);
             if (response == null) {
                 return PaymentExecutionResult.unknown(
                         orderId,
@@ -163,14 +172,16 @@ public class TossPaymentsAdapter {
      * 미확정({@code PENDING_RECONCILE}) 상태인 주문을 가맹점 주문 번호로 재조회하여
      * 실제 승인, 취소 또는 미존재({@code NOT_FOUND}) 상태로 대사·확정합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param orderId 대사할 가맹점 주문 번호
      * @return PG 실제 상태를 반영한 {@link PaymentExecutionResult}
      */
-    public PaymentExecutionResult reconcileByOrderId(String orderId) {
+    public PaymentExecutionResult reconcileByOrderId(PgCredentials credentials, String orderId) {
+        validateCredentials(credentials);
         requireNonBlank(orderId, "orderId");
 
         try {
-            TossPaymentResponse payment = client.getPaymentByOrderId(orderId);
+            TossPaymentResponse payment = client.getPaymentByOrderId(credentials, orderId);
             return mapQueriedPaymentResult(orderId, payment, null, null);
         } catch (ResourceAccessException ex) {
             return PaymentExecutionResult.unknown(
@@ -199,10 +210,11 @@ public class TossPaymentsAdapter {
      * 일반결제({@code PAY_NOW}) 커맨드의 필수 입력값 및 금액 일치 여부를 사전 검증한 뒤
      * 결제 승인 API를 호출하고 응답을 검증·매핑합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param intent 일반결제 커맨드
      * @return 승인 또는 미확정 {@link PaymentExecutionResult}
      */
-    private PaymentExecutionResult executePayNow(PaymentIntentCommand intent) {
+    private PaymentExecutionResult executePayNow(PgCredentials credentials, PaymentIntentCommand intent) {
         requireNonBlank(intent.paymentKey(), "paymentKey");
         requireNonBlank(intent.orderId(), "orderId");
         validateAmount(intent.expectedAmount(), intent.amount());
@@ -214,7 +226,7 @@ public class TossPaymentsAdapter {
         );
 
         try {
-            TossPaymentResponse response = client.confirm(request, intent.orderId());
+            TossPaymentResponse response = client.confirm(credentials, request, intent.orderId());
             return verifyAndMapApprovedPayment(response, intent.orderId(), intent.expectedAmount(), null);
         } catch (ResourceAccessException ex) {
             return PaymentExecutionResult.unknown(
@@ -224,7 +236,14 @@ public class TossPaymentsAdapter {
                     "Network/timeout error during confirm: " + SensitiveDataMasker.maskFreeText(ex.getMessage())
             );
         } catch (TossApiException ex) {
-            return handlePaymentException(ex, intent.orderId(), intent.paymentKey(), intent.expectedAmount(), null);
+            return handlePaymentException(
+                    credentials,
+                    ex,
+                    intent.orderId(),
+                    intent.paymentKey(),
+                    intent.expectedAmount(),
+                    null
+            );
         }
     }
 
@@ -232,10 +251,11 @@ public class TossPaymentsAdapter {
      * 결제수단 등록({@code REGISTER_METHOD}) 커맨드를 처리하여 빌링키를 발급·암호화 저장하고,
      * {@code chargeImmediately}가 {@code true}이면 즉시 초회 결제를 수행합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param intent 결제수단 등록 커맨드
      * @return 수단 등록 완료, 즉시결제 승인 또는 미확정 {@link PaymentExecutionResult}
      */
-    private PaymentExecutionResult executeRegisterMethod(PaymentIntentCommand intent) {
+    private PaymentExecutionResult executeRegisterMethod(PgCredentials credentials, PaymentIntentCommand intent) {
         validateBillingCapableMethod(intent.methodType());
         requireNonBlank(intent.authKey(), "authKey");
         requireNonBlank(intent.customerKey(), "customerKey");
@@ -248,6 +268,7 @@ public class TossPaymentsAdapter {
         TossBillingIssueResponse issueResponse;
         try {
             issueResponse = client.issueBillingKey(
+                    credentials,
                     new TossBillingIssueRequest(intent.authKey(), intent.customerKey())
             );
         } catch (ResourceAccessException ex) {
@@ -287,17 +308,18 @@ public class TossPaymentsAdapter {
             return PaymentExecutionResult.methodRegistered(savedMethod.id());
         }
 
-        return executeBillingCharge(issueResponse.billingKey(), savedMethod.id(), intent);
+        return executeBillingCharge(credentials, issueResponse.billingKey(), savedMethod.id(), intent);
     }
 
     /**
      * 기저장 결제수단 결제({@code CHARGE_SAVED}) 커맨드 실행 전 수단 존재 여부·활성 상태·소유자를 검증하고
      * 암호화된 빌링키를 복호화해 자동결제를 호출합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param intent 기저장 수단 결제 커맨드
      * @return 결제 승인 또는 미확정 {@link PaymentExecutionResult}
      */
-    private PaymentExecutionResult executeChargeSaved(PaymentIntentCommand intent) {
+    private PaymentExecutionResult executeChargeSaved(PgCredentials credentials, PaymentIntentCommand intent) {
         validateBillingCapableMethod(intent.methodType());
         requireNonBlank(intent.savedPaymentMethodId(), "savedPaymentMethodId");
         requireNonBlank(intent.orderId(), "orderId");
@@ -331,18 +353,20 @@ public class TossPaymentsAdapter {
         }
 
         String plainBillingKey = billingKeyCrypto.decrypt(savedMethod.encryptedBillingKey());
-        return executeBillingCharge(plainBillingKey, savedMethod.id(), intent);
+        return executeBillingCharge(credentials, plainBillingKey, savedMethod.id(), intent);
     }
 
     /**
      * 복호화된 평문 빌링키와 고객 식별자를 이용해 빌링 결제 API를 호출하고 결과를 검증·반환합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param plainBillingKey 평문 빌링키
      * @param savedPaymentMethodId 연관된 저장 결제수단 ID
      * @param intent 결제 요청 커맨드
      * @return 승인 또는 미확정 {@link PaymentExecutionResult}
      */
     private PaymentExecutionResult executeBillingCharge(
+            PgCredentials credentials,
             String plainBillingKey,
             String savedPaymentMethodId,
             PaymentIntentCommand intent
@@ -368,7 +392,7 @@ public class TossPaymentsAdapter {
         );
 
         try {
-            TossPaymentResponse response = client.chargeBilling(plainBillingKey, request, intent.orderId());
+            TossPaymentResponse response = client.chargeBilling(credentials, plainBillingKey, request, intent.orderId());
             return verifyAndMapApprovedPayment(response, intent.orderId(), intent.expectedAmount(), savedPaymentMethodId);
         } catch (ResourceAccessException ex) {
             return PaymentExecutionResult.unknown(
@@ -378,7 +402,14 @@ public class TossPaymentsAdapter {
                     "Network/timeout error during billing charge: " + SensitiveDataMasker.maskFreeText(ex.getMessage())
             );
         } catch (TossApiException ex) {
-            return handlePaymentException(ex, intent.orderId(), null, intent.expectedAmount(), savedPaymentMethodId);
+            return handlePaymentException(
+                    credentials,
+                    ex,
+                    intent.orderId(),
+                    null,
+                    intent.expectedAmount(),
+                    savedPaymentMethodId
+            );
         }
     }
 
@@ -386,6 +417,7 @@ public class TossPaymentsAdapter {
      * 결제 승인 API 호출 중 발생한 {@link TossApiException}을 상태 코드와 에러 코드에 따라
      * 5xx 미확정 처리, {@code ALREADY_PROCESSED_PAYMENT} 멱등 조회 또는 4xx 비즈니스 예외로 분기합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param ex 토스 API 예외
      * @param orderId 주문 번호
      * @param paymentKey PG 결제 키(없으면 {@code null})
@@ -394,6 +426,7 @@ public class TossPaymentsAdapter {
      * @return 미확정 또는 멱등 복구 결과
      */
     private PaymentExecutionResult handlePaymentException(
+            PgCredentials credentials,
             TossApiException ex,
             String orderId,
             String paymentKey,
@@ -411,16 +444,17 @@ public class TossPaymentsAdapter {
         }
 
         if (ex.matches(TossErrorCode.ALREADY_PROCESSED_PAYMENT)) {
-            return lookupIdempotently(orderId, paymentKey, expectedAmount, savedPaymentMethodId);
+            return lookupIdempotently(credentials, orderId, paymentKey, expectedAmount, savedPaymentMethodId);
         }
 
         throw map4xxException(ex, savedPaymentMethodId);
     }
 
     /**
-     * 중복 결제 오류 수신 시 주문 번호로 실제 PG 거래 상태를 재조회하여 원장 금액과 상태를
-     * 검증한 뒤 멱등 복구 결과를 반환합니다.
+     * 중복 결제 오류 수신 시 동일한 스토어 {@link PgCredentials}로 주문 번호 기반 PG 거래 상태를
+     * 재조회하여 원장 금액과 상태를 검증한 뒤 멱등 복구 결과를 반환합니다.
      *
+     * @param credentials 스토어별 PG API 동적 인증 정보
      * @param orderId 조회할 주문 번호
      * @param paymentKey PG 결제 키(없으면 {@code null})
      * @param expectedAmount 원장 기대 금액
@@ -428,13 +462,14 @@ public class TossPaymentsAdapter {
      * @return 조회 기반 멱등 확정 결과 또는 재조회 장애 시 {@code UNKNOWN} 결과
      */
     private PaymentExecutionResult lookupIdempotently(
+            PgCredentials credentials,
             String orderId,
             String paymentKey,
             Long expectedAmount,
             String savedPaymentMethodId
     ) {
         try {
-            TossPaymentResponse existing = client.getPaymentByOrderId(orderId);
+            TossPaymentResponse existing = client.getPaymentByOrderId(credentials, orderId);
             return mapQueriedPaymentResult(orderId, existing, expectedAmount, savedPaymentMethodId);
         } catch (ResourceAccessException ex) {
             return PaymentExecutionResult.unknown(
@@ -662,6 +697,17 @@ public class TossPaymentsAdapter {
         if (expectedAmount <= 0 || actualAmount <= 0 || !expectedAmount.equals(actualAmount)) {
             throw new PaymentAmountMismatchException(expectedAmount, actualAmount);
         }
+    }
+
+    /**
+     * 요청 앞단에서 전달된 스토어별 {@link PgCredentials}가 {@code null}이 아니며
+     * 시크릿 키가 비어 있지 않은지 검증합니다.
+     *
+     * @param credentials 검증할 스토어별 PG API 동적 인증 정보
+     */
+    private void validateCredentials(PgCredentials credentials) {
+        Objects.requireNonNull(credentials, "credentials must not be null");
+        requireNonBlank(credentials.secretKey(), "secretKey");
     }
 
     /**

@@ -33,10 +33,13 @@
 ## 3. HTTP 클라이언트 설계 규칙 (Spring `RestClient` & Azure SDK 기준)
 
 - **클라이언트 단일화**: **`org.springframework.web.client.RestClient`만** 사용한다. `RestTemplate`, `WebClient`, `FeignClient` 사용을 금지한다.
+- **멀티 스토어 동적 인증 원칙**:
+  - EVP 등 멀티 스토어 환경에서는 가맹점마다 인증 키가 달라지므로 `secretKey` 등 스토어별 PG 인증 키를 `application.yml` 프로퍼티나 싱글턴 `RestClient.defaultHeaders`에 고정하지 않는다.
+  - 호출 앞단에서 요청마다 `PgCredentials`로 인증 키를 전달받아 HTTP 요청 단위 `Authorization` 헤더를 동적으로 주입한다.
 - **호스트 앱 비침투 격리**:
   - 전역 `RestClientCustomizer` Bean을 등록하지 않는다.
   - 공급사 설정 클래스(`TossPaymentsRestClientConfig`) 내부에서 전용 `RestClient.Builder`를 생성해 `@Bean("v2<Pg>RestClient")`를 만들고 `@Qualifier`로 주입한다.
-  - 주입받은 `ObjectProvider<RestClientCustomizer>`는 `requestFactory` 설정 직후, 그리고 `.baseUrl(...)` / `.defaultHeaders(...)` / `.requestInterceptor(...)` 지정 **이전에** 적용해 `@RestClientTest`의 `MockServerRestClientCustomizer`는 수용하되 외부 커스터마이저가 인증 헤더·Base URL을 덮어쓰지 못하게 한다.
+  - 주입받은 `ObjectProvider<RestClientCustomizer>`는 `requestFactory` 설정 직후, 그리고 `.baseUrl(...)` / `.defaultHeaders(...)` / `.requestInterceptor(...)` 지정 **이전에** 적용해 `@RestClientTest`의 `MockServerRestClientCustomizer`는 수용하되 외부 커스터마이저가 기본 URL·공통 헤더를 덮어쓰지 못하게 한다.
 - **필수 타임아웃 및 설정 검증**:
   - `connectTimeout`과 `readTimeout`은 모두 양수(`> 0`)여야 하며 `baseUrl`은 `http`/`https` 스킴을 검증한다.
 - **경로 변수(Path Segment) 검증**:
@@ -60,7 +63,7 @@
   2. **호출 및 멱등 조회 후**: 응답 `totalAmount`와 `expectedAmount` 불일치 시 `PaymentAmountMismatchException`을 발생시키고, `status`가 `DONE`인지 확인한다(`ABORTED`/`EXPIRED` 등 종결 실패 상태는 즉시 승인 처리 금지).
 - **멱등성 보장**:
   - 상태 변경 POST API(`confirm`, `billing/{billingKey}`, `cancel`)는 `Idempotency-Key` 헤더를 전달한다.
-  - `ALREADY_PROCESSED_PAYMENT` 수신 시 `GET /v1/payments/orders/{orderId}`로 실제 거래를 조회해 금액·상태 검증 후 멱등 처리한다.
+  - `ALREADY_PROCESSED_PAYMENT` 수신 시 동일 요청의 `PgCredentials`로 `GET /v1/payments/orders/{orderId}`를 호출해 실제 거래를 조회하고 금액·상태 검증 후 멱등 처리한다.
 - **미확정 상태(Timeout / `5xx`) 안전성**:
   - `confirm`, `chargeBilling`, `cancel` 중 `ResourceAccessException` 또는 HTTP `5xx` 발생 시 **절대 실패로 확정하지 않고** `PaymentResultStatus.UNKNOWN` / `ReconcileState.PENDING_RECONCILE`을 반환해 대사(`reconcileByOrderId`) 대상으로 넘긴다.
 - **4xx 비즈니스 예외 매핑**:
@@ -73,8 +76,8 @@
 - **4대 누출 경로 완전 차단**:
   1. HTTP 헤더: `Authorization` 헤더는 `Basic [MASKED]`로만 로깅한다.
   2. URI 경로: `/v1/billing/{billingKey}` 로깅 및 예외 메시지 기록 시 `/v1/billing/[MASKED]`로 마스킹한다(`/v1/billing/authorizations/...` 제외).
-  3. JSON 본문 및 자유 텍스트: `billingKey`, `secretKey`, `authKey` 필드는 로그 및 `SensitiveDataMasker.maskFreeText(...)`(예: `ResourceAccessException.getMessage()` → `unresolvedReason`)에서 반드시 치환한다.
-  4. `toString()` 차단: `secretKey`, `encryptionKey`, `billingKey`, `encryptedBillingKey`, `authKey`를 보유한 모든 `record`/도메인 모델은 `toString()`을 오버라이드해 `[MASKED]`로 출력한다.
+  3. JSON 본문 및 자유 텍스트: `billingKey`, `secretKey`, `clientKey`, `authKey` 필드는 로그 및 `SensitiveDataMasker.maskFreeText(...)`(예: `ResourceAccessException.getMessage()` → `unresolvedReason`)에서 반드시 치환한다.
+  4. `toString()` 차단: `secretKey`, `clientKey`, `encryptionKey`, `billingKey`, `encryptedBillingKey`, `authKey`를 보유한 모든 `record`/도메인 모델(`PgCredentials` 포함)은 `toString()`을 오버라이드해 `[MASKED]`로 출력한다.
 - **저장 시 암호화**: 평문 `billingKey`는 저장소(`SavedPaymentMethodPort`)에 전달하기 전에 반드시 `BillingKeyCrypto`로 암호화한다.
 
 ---
@@ -107,11 +110,11 @@
 3. 모든 Spring Bean이 `"v2..."` 명시적 이름과 `nebp.pg.v2.*` 프로퍼티를 사용하는가? (`PgArchitectureTest` 자동 검증)
 4. `RestTemplate`, `WebClient`, `FeignClient`가 전혀 사용되지 않았는가? (`PgArchitectureTest` 자동 검증)
 5. 모든 `provider..dto` 클래스가 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`인가? (`PgArchitectureTest` 자동 검증)
-6. 외부 HTTP 클라이언트에 양수 `connectTimeout` / `readTimeout`이 명시되었는가?
+6. 외부 HTTP 클라이언트에 양수 `connectTimeout` / `readTimeout`이 명시되었으며, 스토어별 인증 키가 설정 파일에 고정되지 않고 요청마다 `PgCredentials`로 동적 전달되는가?
 7. Path Variable 입력값에 대한 공백·경로 탐색(`..`, `/`, `\`) 검증이 있는가?
 8. PG 호출 전 원장 금액 검증과 PG 응답(및 멱등 조회 응답) 후 금액·상태 재검증이 모두 존재하는가?
 9. Timeout / `5xx` 시 실패 확정이 아닌 `UNKNOWN`(`PENDING_RECONCILE`)으로 안전하게 반환되는가?
-10. 헤더, URI 경로, JSON 바디, 예외 메시지(`unresolvedReason`), `toString()`, 저장소 어디에도 평문 비밀값이 남지 않는가?
+10. 헤더, URI 경로, JSON 바디, 예외 메시지(`unresolvedReason`), `toString()`(`PgCredentials` 포함), 저장소 어디에도 평문 비밀값이 남지 않는가?
 11. 모든 패키지의 `package-info.java`, 모든 파일(클래스·인터페이스·`record`·`enum`)의 책임 주석, 모든 메서드·생성자의 동작 주석이 누락 및 doclint 오류 없이 작성되었는가? (`SourceDocumentationTest`, `./gradlew javadoc` 자동 검증)
 
 ### 필수 검증 명령
