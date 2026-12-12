@@ -1,13 +1,13 @@
-# PGInterface v2 — 토스페이먼츠 v2 백엔드 API 연동 라이브러리
+# PGInterface — 토스페이먼츠 백엔드 API 연동 라이브러리
 
 **Java 17** 및 **Spring Boot 3.3.13** 기반의 **순수 PG API 클라이언트 SDK 라이브러리**(`com.nebp.pginterface.v2`)입니다.  
-사내 기존 레거시(`com.nebp.pginterface.tosspayments`)와 동일 애플리케이션 컨텍스트에 공존할 수 있도록 패키지와 Spring Bean 이름(`v2*`), 설정 프로퍼티(`nebp.pg.v2.*`), `RestClient` 인스턴스를 완전히 분리했습니다.
+PG별 전용 `RestClient` 인스턴스와 설정 프로퍼티(`nebp.pg.v2.*`)를 호스트 애플리케이션과 격리해 구성합니다.
 
 ```text
 [페이먼트 / 배치 / 어드민 애플리케이션]  ← 원장 검증, 결제수단 DB 저장·암복호화, PG/액션 어댑터
                  │
                  ▼
-[PGInterface v2]                         ← 1:1 PG API 호출, DTO 직렬화/역직렬화, 마스킹 로깅, API/전송 예외
+[PGInterface]                            ← 1:1 PG API 호출, DTO 직렬화/역직렬화, 마스킹 로깅, API/전송 예외
                  │
                  ▼
 [TossPayments REST API]
@@ -24,8 +24,8 @@
 - `support`: `SensitiveDataMasker`, `PathSegmentValidator` — `Authorization`(`Basic`/`Bearer`) 헤더, `/v1/billing/[MASKED]` 경로, JSON 민감 필드·예외 메시지 마스킹 및 경로 세그먼트 검증
 
 ### 2. 토스페이먼츠 공급사 계층 (`com.nebp.pginterface.v2.provider.tosspayments`)
-- `config`: `TossPaymentsProperties` (`nebp.pg.v2.tosspayments` 공통 URL·타임아웃), `TossPaymentsRestClientConfig` (`RestClientFactory`로 `v2TossPaymentsRestClient` 전용 빌드)
-- `client.TossPaymentsClient` (`v2TossPaymentsClient`): 5개 토스페이먼츠 API와 1:1 매칭
+- `config`: `TossPaymentsProperties` (`nebp.pg.v2.tosspayments` 공통 URL·타임아웃), `TossPaymentsRestClientConfig` (`RestClientFactory`로 `tossPaymentsRestClient` 전용 빌드)
+- `client.TossPaymentsClient` (`tossPaymentsClient`): 5개 토스페이먼츠 API와 1:1 매칭
   - `confirm` (`POST /v1/payments/confirm`)
   - `issueBillingKey` (`POST /v1/billing/authorizations/issue`)
   - `chargeBilling` (`POST /v1/billing/{billingKey}`)
@@ -34,15 +34,15 @@
 - `dto`: `@JsonIgnoreProperties(ignoreUnknown = true)` 기반 불변 `record` DTO (`TossPaymentsConfirmRequest`, `TossPaymentsPaymentResponse`, `TossPaymentsBillingIssueRequest`, `TossPaymentsBillingIssueResponse`, `TossPaymentsBillingChargeRequest`, `TossPaymentsCancelRequest` 등)
 - `exception`: `TossPaymentsApiException`(`PgApiException` 하위), `TossPaymentsTransportException`(`PgTransportException` 하위), `TossPaymentsErrorCode`
 
-## 사내 프로젝트 적용 방법
+## 프로젝트 적용 방법
 
-1. **소스 복사 또는 라이브러리 의존**: `src/main/java/com/nebp/pginterface/v2` 디렉터리를 사내 프로젝트로 복사하거나 JAR(`build/libs/pg-interface-0.1.0-SNAPSHOT.jar`)로 참조합니다.
-   - 사내 `@SpringBootApplication` 스캔 범위가 `com.nebp.pginterface` 이하라면 별도 설정 없이 v2 Bean들이 스캔됩니다.
-2. **레거시 공존 설계**:
-   - 모든 Bean에 `v2*` 명시적 이름 부여(`v2TossPaymentsRestClient`, `v2TossPaymentsClient`, `v2TossPaymentsRestClientConfig`)
+1. **소스 복사 또는 라이브러리 의존**: `src/main/java/com/nebp/pginterface/v2` 디렉터리를 애플리케이션 프로젝트에 포함하거나 JAR(`build/libs/pg-interface-0.1.0-SNAPSHOT.jar`)로 참조합니다.
+   - 애플리케이션 `@SpringBootApplication` 스캔 범위가 `com.nebp.pginterface` 이하라면 별도 설정 없이 Bean들이 스캔됩니다.
+2. **호스트 앱 비침투 격리 설계**:
+   - 기본 Spring Bean 이름(`tossPaymentsRestClient`, `tossPaymentsClient`, `tossPaymentsRestClientConfig`)을 사용하며 `@Qualifier`로 PG별 `RestClient`를 구분 주입합니다.
    - 전역 `RestClientCustomizer`를 등록하지 않고 독립 `RestClient` 인스턴스를 빌드하므로 타 모듈 `RestClient` 설정에 영향을 주지 않습니다.
 
-## 사내 `application.yml` 설정 및 호출 예시
+## `application.yml` 설정 및 호출 예시
 
 멀티 스토어 환경에서는 가맹점별 `secretKey`를 `application.yml`에 고정하지 않고 공통 URL·타임아웃만 설정합니다.
 
