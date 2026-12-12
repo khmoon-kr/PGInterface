@@ -9,39 +9,16 @@ import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
-import org.springframework.context.annotation.Bean;
 import org.springframework.web.client.RestClient;
 
 /**
- * 사내 레거시 Bean({@code tossPaymentsClient})과
- * 신규 v2 Bean({@code v2*})이 고정 시크릿 키 설정 없이도 동일 Spring 애플리케이션 컨텍스트에서
- * 충돌 없이 공존하며 기본 프로퍼티 바인딩이 정상 동작하는지 검증하는 통합 테스트입니다.
+ * 라이브러리의 Spring Bean이 기본 Bean 이름으로 정상 등록되고 고정 시크릿 키 설정 없이도
+ * 공통 프로퍼티 바인딩과 컨텍스트 기동이 정상 동작하는지 검증하는 통합 테스트입니다.
  */
-@SpringBootTest(classes = {
-        TestPgInterfaceApplication.class,
-        PgContextCoexistenceTest.SimulatedLegacyBeansConfig.class
-})
-class PgContextCoexistenceTest {
-
-    /**
-     * 레거시 Bean 이름 점유 상황을 모사하기 위한 테스트 전용 설정 클래스입니다.
-     */
-    @TestConfiguration
-    static class SimulatedLegacyBeansConfig {
-
-        /**
-         * 레거시 {@code tossPaymentsClient} 이름의 더미 Bean을 등록합니다.
-         *
-         * @return 레거시 클라이언트 더미 객체
-         */
-        @Bean("tossPaymentsClient")
-        Object legacyTossPaymentsClient() {
-            return new Object();
-        }
-    }
+@SpringBootTest(classes = TestPgInterfaceApplication.class)
+class PgContextBindingTest {
 
     @Autowired
     private ApplicationContext context;
@@ -50,15 +27,14 @@ class PgContextCoexistenceTest {
     private TossPaymentsProperties properties;
 
     /**
-     * {@code secret-key} 프로퍼티 없이도 레거시 Bean과 v2 클라이언트·RestClient Bean들이 동시에
-     * 컨텍스트에 등록되고 공통 기본 URL 및 타임아웃이 올바르게 바인딩되는지 검증합니다.
+     * {@code secret-key} 프로퍼티 없이도 {@code tossPaymentsRestClient}와
+     * {@code tossPaymentsClient} Bean이 기본 이름으로 등록되고 공통 URL·타임아웃이
+     * 올바르게 바인딩되는지 검증합니다.
      */
     @Test
-    void v2BeansCoexistWithoutCollidingWithLegacyBeanNames() {
-        assertThat(context.containsBean("tossPaymentsClient")).isTrue();
-
-        assertThat(context.getBean("v2TossPaymentsRestClient", RestClient.class)).isNotNull();
-        assertThat(context.getBean("v2TossPaymentsClient", TossPaymentsClient.class)).isNotNull();
+    void contextRegistersDefaultNamedBeansAndBindsPropertiesWithoutSecretKey() {
+        assertThat(context.getBean("tossPaymentsRestClient", RestClient.class)).isNotNull();
+        assertThat(context.getBean("tossPaymentsClient", TossPaymentsClient.class)).isNotNull();
 
         assertThat(properties.baseUrl()).isEqualTo("https://api.tosspayments.com");
         assertThat(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
@@ -77,6 +53,7 @@ class PgContextCoexistenceTest {
                 .run(runnerContext -> {
                     assertThat(runnerContext).hasNotFailed();
                     assertThat(runnerContext).hasSingleBean(RestClient.class);
+                    assertThat(runnerContext).hasBean("tossPaymentsRestClient");
                     TossPaymentsProperties bound = runnerContext.getBean(TossPaymentsProperties.class);
                     assertThat(bound.baseUrl()).isEqualTo(TossPaymentsProperties.DEFAULT_BASE_URL);
                     assertThat(bound.connectTimeout()).isEqualTo(TossPaymentsProperties.DEFAULT_CONNECT_TIMEOUT);

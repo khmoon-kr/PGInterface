@@ -16,18 +16,18 @@
 
 ---
 
-## 2. 아키텍처 경계 및 레거시 공존 규칙 (JLBP-2, JLBP-6)
+## 2. 아키텍처 경계 및 네이밍 규칙 (JLBP-2, JLBP-6)
 
 - **패키지 계층 분리 및 순수 SDK 경계**:
   - `com.nebp.pginterface.v2.core.*`: PG·도메인 독립 공통 HTTP 클라이언트 팩토리(`RestClientFactory`, `RestClientOptions`, `RestClientLoggingInterceptor`), HTTP 인증 모델(`HttpAuth`, `BasicAuth`, `BearerAuth`), API·전송 예외(`PgApiException`, `PgTransportException`), 민감정보 마스킹 및 경로 검증 유틸리티(`SensitiveDataMasker`, `PathSegmentValidator`)
   - `com.nebp.pginterface.v2.provider.<pg>.*`: 특정 PG사 전용 설정, 1:1 REST API 클라이언트(`*Client`), 요청·응답 DTO, PG별 API·전송 예외
   - **책임 경계**: `PGInterface`에는 비즈니스 로직(원장 금액 대조, 결제수단 DB 영속화 및 빌링키 암복호화, 복합 결제 시나리오 조율, 멱등 재시도 판단)을 두지 않으며, 이는 상위 애플리케이션(페이먼트·배치·어드민)에서 담당한다. `PGInterface`는 PG API 호출, DTO 직렬화/역직렬화, 민감정보 마스킹 로깅, 예외 변환에만 집중한다.
 - **의존성 단방향 원칙**: `v2.core`는 절대로 `v2.provider.*`를 import하거나 특정 PG DTO를 Public 반환 타입에 노출하지 않는다.
-- **레거시 공존 (`v2*` 네임스페이스 격리)**:
-  - 사내 레거시(`com.nebp.pginterface.tosspayments.*`)와 동일 Spring 컨텍스트에 공존하므로, 모든 `@Configuration`, `@Bean`, `@Component`, `@Service`에는 반드시 **`"v2..."`로 시작하는 명시적 Bean 이름**을 지정한다.
-  - 설정 프로퍼티는 `nebp.pg.v2.*` prefix만 사용한다.
+- **Spring Bean·프로퍼티 네이밍 규칙**:
+  - `@Configuration`, `@Component`, `@Service`, `@Bean`에는 `"v2..."` 등 불필요한 명시적 Bean 이름을 지정하지 않고 Spring 기본 Bean 이름(클래스·메서드명 기준, 예: `tossPaymentsClient`, `tossPaymentsRestClient`)을 사용한다(`PgArchitectureTest` 자동 검증).
+  - 설정 프로퍼티는 `nebp.pg.v2.<pg>` prefix를 사용한다.
 - **클래스명 네이밍 원칙**:
-  - 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2TossPaymentsClient` 금지 → `TossPaymentsClient` 사용, `PgArchitectureTest` 자동 검증). 단, 레거시 충돌 방지를 위한 Spring Bean 이름(`"v2..."`)과 설정 prefix(`nebp.pg.v2.*`)는 유지한다.
+  - 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2TossPaymentsClient` 금지 → `TossPaymentsClient` 사용, `PgArchitectureTest` 자동 검증).
   - `v2.provider.<pg>.*` 패키지의 모든 최상위 타입은 결제수단명·약칭과 혼동되지 않도록 **정식 PG사명 접두사**로 통일한다(예: `TossPayments*`, `MavewayPay*`). 신규 PG 프로바이더 추가 시 `PgArchitectureTest`에도 해당 접두사 규칙을 함께 등록한다.
   - 반면 PG·도메인 독립적인 `v2.core.*` 범용 HTTP·보안 유틸 클래스(`RestClientFactory`, `RestClientOptions`, `RestClientLoggingInterceptor`, `HttpAuth`, `BasicAuth`, `BearerAuth`, `PathSegmentValidator`, `SensitiveDataMasker`)에는 불필요한 `Pg` 접두사를 붙이지 않는다.
 - **단일 책임 원칙(SRP) 및 복잡도 제한**: 하나의 클래스나 메서드가 여러 책임을 동시에 갖지 않도록 협력 클래스·메서드로 분리한다. 프로덕션 소스는 파일당 최대 320줄, 클래스당 메서드·생성자 최대 12개, 메서드 본문 최대 45줄, McCabe 순환 복잡도(Cyclomatic Complexity) 최대 10 이하를 유지한다(`CodeComplexityTest` 자동 검증).
@@ -42,7 +42,7 @@
   - 호출 앞단에서 요청마다 `BasicAuth` / `BearerAuth`(`HttpAuth`)로 인증 정보를 전달받아 `RestClientFactory.withBasicAuth(...)` · `withBearerAuth(...)` 등을 통해 요청 단위 `Authorization` 헤더를 동적으로 적용한다.
 - **호스트 앱 비침투 격리**:
   - 전역 `RestClientCustomizer` Bean을 등록하지 않는다.
-  - 공급사 설정 클래스(`TossPaymentsRestClientConfig`) 내부에서 코어 `RestClientFactory.createJsonClient(...)`를 호출해 `@Bean("v2<Pg>RestClient")`를 만들고 `@Qualifier`로 주입한다.
+  - 공급사 설정 클래스(`TossPaymentsRestClientConfig`) 내부에서 코어 `RestClientFactory.createJsonClient(...)`를 호출해 `@Bean` 메서드(`<pg>RestClient`, 예: `tossPaymentsRestClient`)로 등록하고 `@Qualifier("<pg>RestClient")`로 주입한다.
   - 주입받은 `ObjectProvider<RestClientCustomizer>`는 `requestFactory` 설정 직후, 그리고 `.baseUrl(...)` / `.defaultHeaders(...)` / `.requestInterceptor(...)` 지정 **이전에** 적용해 `@RestClientTest`의 `MockServerRestClientCustomizer`는 수용하되 외부 커스터마이저가 기본 URL·공통 헤더를 덮어쓰지 못하게 한다.
 - **필수 타임아웃 및 설정 검증**:
   - `connectTimeout`과 `readTimeout`은 모두 양수(`> 0`)여야 하며 `baseUrl`은 `http`/`https` 스킴을 검증한다.
@@ -113,7 +113,7 @@
 
 1. `src/main`이 `spring-boot-starter-web`이나 `application.yml`, `@SpringBootApplication`을 포함하지 않는가?
 2. `v2.core`가 `v2.provider.*`를 참조하지 않으며, 클래스명에 `V2`가 포함되지 않고 `provider.<pg>` 타입이 정식 PG사 접두사(`TossPayments*`, `MavewayPay*` 등)로 통일되었으며 `v2.core` HTTP·유틸 클래스에 불필요한 `Pg` 접두사가 없는가? (`PgArchitectureTest` 자동 검증)
-3. 모든 Spring Bean이 `"v2..."` 명시적 이름과 `nebp.pg.v2.*` 프로퍼티를 사용하는가? (`PgArchitectureTest` 자동 검증)
+3. `@Configuration`·`@Component`·`@Service`·`@Bean`이 `"v2..."` 등 불필요한 명시적 Bean 이름을 선언하지 않고 기본 Bean 이름을 사용하며, `@ConfigurationProperties`가 `nebp.pg.v2.*` 프로퍼티를 사용하는가? (`PgArchitectureTest` 자동 검증)
 4. `RestTemplate`, `WebClient`, `FeignClient`가 전혀 사용되지 않았는가? (`PgArchitectureTest` 자동 검증)
 5. 모든 `provider..dto` 클래스가 `<Pg><Action>Request` / `<Pg><Action>Response`(오류 본문 `<Pg>ErrorResponse`) 네이밍과 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`를 따르는가? (`PgArchitectureTest` 자동 검증)
 6. 외부 HTTP 클라이언트에 양수 `connectTimeout` / `readTimeout`이 명시되었으며, 스토어별 인증 키가 설정 파일에 고정되지 않고 요청마다 `HttpAuth`(`BasicAuth`, `BearerAuth`) 및 `RestClientFactory`로 동적 전달되는가?

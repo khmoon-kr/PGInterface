@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
- * 토스페이먼츠 v2 API 연동의 공통 엔드포인트와 HTTP 타임아웃 설정을
+ * 토스페이먼츠 API 연동의 공통 엔드포인트와 HTTP 타임아웃 설정을
  * {@code nebp.pg.v2.tosspayments} 프리픽스로 바인딩하는 설정 프로퍼티 레코드입니다.
  *
  * <p>멀티 스토어 환경에서는 가맹점마다 API 인증 키가 달라지므로 시크릿 키를 설정 파일에
