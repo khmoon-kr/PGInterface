@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 
 /**
- * {@code com.nebp.pginterface.v2} 라이브러리의 아키텍처 경계, Bean 네이밍 격리,
+ * {@code com.nebp.pginterface.v2} 라이브러리의 아키텍처 경계, 기본 Spring Bean 네이밍 규칙,
  * HTTP 클라이언트 단일화 및 DTO 설계 규칙을 ArchUnit으로 자동 검증하는 테스트입니다.
  */
 @AnalyzeClasses(
@@ -75,24 +75,24 @@ class PgArchitectureTest {
                     .should(beRecordsWithIgnoreUnknownProperties());
 
     /**
-     * 모든 {@code @Configuration}, {@code @Service}, {@code @Component} Bean 클래스가
-     * {@code v2}로 시작하는 명시적 Bean 이름을 지정했는지 검증합니다.
+     * 모든 {@code @Configuration}, {@code @Service}, {@code @Component} 스테레오타입 클래스가
+     * {@code "v2..."} 등 명시적 Bean 이름을 선언하지 않고 기본 Bean 이름을 사용하는지 검증합니다.
      */
     @ArchTest
-    static final ArchRule springBeansMustUseExplicitV2Names =
+    static final ArchRule springStereotypesMustNotDeclareExplicitBeanNames =
             classes().that().resideInAPackage("com.nebp.pginterface.v2..")
                     .and(springStereotypeComponents())
-                    .should(haveExplicitBeanNameStartingWithV2());
+                    .should(notDeclareExplicitBeanName());
 
     /**
-     * 모든 {@code @Bean} 팩토리 메서드가 {@code v2}로 시작하는 명시적 Bean 이름을
-     * 선언했는지 검증합니다.
+     * 모든 {@code @Bean} 팩토리 메서드가 명시적 Bean 이름을 선언하지 않으며 메서드명에
+     * {@code v2}/{@code V2}를 포함하지 않는지 검증합니다.
      */
     @ArchTest
-    static final ArchRule beanMethodsMustUseExplicitV2Names =
+    static final ArchRule beanMethodsMustNotUseV2Names =
             methods().that().areDeclaredInClassesThat().resideInAPackage("com.nebp.pginterface.v2..")
                     .and().areAnnotatedWith(Bean.class)
-                    .should(haveExplicitBeanMethodNameStartingWithV2());
+                    .should(notDeclareExplicitOrV2BeanName());
 
     /**
      * 모든 {@code @ConfigurationProperties} 클래스가 {@code nebp.pg.v2.} 접두사를
@@ -182,16 +182,16 @@ class PgArchitectureTest {
     }
 
     /**
-     * 스테레오타입 클래스가 {@code v2}로 시작하는 명시적 Spring Bean 이름을 선언했는지
+     * 스테레오타입 클래스가 명시적 Spring Bean 이름을 선언하지 않고 기본 Bean 이름을 사용하는지
      * 검사하는 ArchUnit 조건을 생성합니다.
      *
-     * @return 명시적 Bean 이름 접두사 검증 조건
+     * @return 명시적 Bean 이름 미사용 검증 조건
      */
-    private static ArchCondition<JavaClass> haveExplicitBeanNameStartingWithV2() {
-        return new ArchCondition<>("specify an explicit Spring bean name starting with 'v2'") {
+    private static ArchCondition<JavaClass> notDeclareExplicitBeanName() {
+        return new ArchCondition<>("not specify an explicit Spring bean name") {
             @Override
             public void check(JavaClass item, ConditionEvents events) {
-                String beanName = null;
+                String beanName = "";
                 if (item.isAnnotatedWith(Configuration.class)) {
                     beanName = item.getAnnotationOfType(Configuration.class).value();
                 } else if (item.isAnnotatedWith(Service.class)) {
@@ -199,10 +199,10 @@ class PgArchitectureTest {
                 } else if (item.isAnnotatedWith(Component.class)) {
                     beanName = item.getAnnotationOfType(Component.class).value();
                 }
-                if (beanName == null || !beanName.startsWith("v2")) {
+                if (beanName != null && !beanName.isEmpty()) {
                     events.add(SimpleConditionEvent.violated(
                             item,
-                            item.getName() + " must declare explicit Spring bean name starting with 'v2', got: '"
+                            item.getName() + " must not declare an explicit Spring bean name, got: '"
                                     + beanName + "'"
                     ));
                 }
@@ -211,28 +211,27 @@ class PgArchitectureTest {
     }
 
     /**
-     * {@code @Bean} 메서드가 {@code v2}로 시작하는 명시적 Bean 이름을 지정했는지 검사하는
-     * ArchUnit 조건을 생성합니다.
+     * {@code @Bean} 팩토리 메서드가 명시적 Bean 이름을 선언하지 않으며 메서드명에
+     * {@code v2}/{@code V2}를 포함하지 않는지 검사하는 ArchUnit 조건을 생성합니다.
      *
-     * @return {@code @Bean} 메서드명 접두사 검증 조건
+     * @return {@code @Bean} 메서드 기본 네이밍 검증 조건
      */
-    private static ArchCondition<JavaMethod> haveExplicitBeanMethodNameStartingWithV2() {
-        return new ArchCondition<>("declare an explicit @Bean name or value starting with 'v2'") {
+    private static ArchCondition<JavaMethod> notDeclareExplicitOrV2BeanName() {
+        return new ArchCondition<>("not declare an explicit @Bean name or contain 'v2' in method name") {
             @Override
             public void check(JavaMethod item, ConditionEvents events) {
                 Bean bean = item.getAnnotationOfType(Bean.class);
-                String[] names = bean.name().length > 0 ? bean.name() : bean.value();
-                boolean valid = names.length > 0;
-                for (String name : names) {
-                    if (name == null || !name.startsWith("v2")) {
-                        valid = false;
-                        break;
-                    }
-                }
-                if (!valid) {
+                if (bean.name().length > 0 || bean.value().length > 0) {
                     events.add(SimpleConditionEvent.violated(
                             item,
-                            item.getFullName() + " must declare @Bean(\"v2...\") explicit bean name"
+                            item.getFullName() + " must not declare an explicit @Bean name; use default method bean name"
+                    ));
+                }
+                String methodName = item.getName();
+                if (methodName.contains("v2") || methodName.contains("V2")) {
+                    events.add(SimpleConditionEvent.violated(
+                            item,
+                            item.getFullName() + " must not contain 'v2' in @Bean method name"
                     ));
                 }
             }

@@ -31,7 +31,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
- * 격리 구성된 {@code v2TossPaymentsRestClient}와 {@link RestClientFactory}를 사용해 토스페이먼츠 v2
+ * 격리 구성된 {@code tossPaymentsRestClient}와 {@link RestClientFactory}를 사용해 토스페이먼츠
  * REST API를 1:1로 호출하는 HTTP 클라이언트 컴포넌트입니다.
  *
  * <p>멀티 스토어 환경에서 요청마다 전달받은 {@link BasicAuth}로 {@link RestClientFactory#withBasicAuth}를
@@ -43,7 +43,7 @@ import org.springframework.web.client.RestClientException;
  * @see <a href="https://docs.tosspayments.com/reference">토스페이먼츠 개발자센터 - 코어 API 레퍼런스</a>
  * @see <a href="https://docs.tosspayments.com/reference/using-api/authorization">토스페이먼츠 개발자센터 - 인증 및 기타 헤더 설정</a>
  */
-@Component("v2TossPaymentsClient")
+@Component
 public class TossPaymentsClient {
 
     private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
@@ -55,11 +55,11 @@ public class TossPaymentsClient {
      * 토스페이먼츠 전용 {@link RestClient}와 JSON 오류 역직렬화용 {@link ObjectMapper}를 주입받아
      * 클라이언트를 초기화합니다.
      *
-     * @param restClient {@code v2TossPaymentsRestClient} 한정자로 주입되는 전용 기반 {@link RestClient}
+     * @param restClient {@code tossPaymentsRestClient} 한정자로 주입되는 전용 기반 {@link RestClient}
      * @param objectMapper 오류 본문 파싱용 {@link ObjectMapper}
      */
     public TossPaymentsClient(
-            @Qualifier("v2TossPaymentsRestClient") RestClient restClient,
+            @Qualifier("tossPaymentsRestClient") RestClient restClient,
             ObjectMapper objectMapper
     ) {
         this.restClient = restClient;
