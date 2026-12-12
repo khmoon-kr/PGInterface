@@ -28,7 +28,8 @@
   - 설정 프로퍼티는 `nebp.pg.v2.*` prefix만 사용한다.
 - **클래스명 네이밍 원칙**:
   - 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2TossPaymentsClient` 금지 → `TossPaymentsClient` 사용, `PgArchitectureTest` 자동 검증). 단, 레거시 충돌 방지를 위한 Spring Bean 이름(`"v2..."`)과 설정 prefix(`nebp.pg.v2.*`)는 유지한다.
-  - `v2.provider.tosspayments.*` 패키지의 모든 최상위 타입은 약칭 `Toss`가 아닌 **`TossPayments` 접두사로 통일**해 PG사 **TossPayments(토스페이먼츠)** 와 간편결제 수단 **TossPay(토스페이, `TOSSPAY`)** 를 명확히 구분한다(`PgArchitectureTest` 자동 검증).
+  - `v2.provider.<pg>.*` 패키지의 모든 최상위 타입은 결제수단명·약칭과 혼동되지 않도록 **정식 PG사명 접두사**로 통일한다(예: `TossPayments*`, `MavewayPay*`). 신규 PG 프로바이더 추가 시 `PgArchitectureTest`에도 해당 접두사 규칙을 함께 등록한다.
+  - 반면 PG·도메인 독립적인 `v2.core.*` 범용 HTTP·보안 유틸 클래스(`RestClientFactory`, `RestClientOptions`, `RestClientLoggingInterceptor`, `HttpAuth`, `BasicAuth`, `BearerAuth`, `PathSegmentValidator`, `SensitiveDataMasker`)에는 불필요한 `Pg` 접두사를 붙이지 않는다.
 - **단일 책임 원칙(SRP) 및 복잡도 제한**: 하나의 클래스나 메서드가 여러 책임을 동시에 갖지 않도록 협력 클래스·메서드로 분리한다. 프로덕션 소스는 파일당 최대 320줄, 클래스당 메서드·생성자 최대 12개, 메서드 본문 최대 45줄, McCabe 순환 복잡도(Cyclomatic Complexity) 최대 10 이하를 유지한다(`CodeComplexityTest` 자동 검증).
 
 ---
@@ -50,8 +51,12 @@
 
 ---
 
-## 4. DTO 및 역직렬화 유연성 규칙
+## 4. DTO 네이밍 및 역직렬화 유연성 규칙
 
+- **DTO 네이밍 원칙 (`<Pg><Action>Request` / `<Pg><Action>Response`)**:
+  - `PGInterface`는 라이브러리 전체가 외부 PG 호출(100% 아웃바운드) 전용이며 모든 프로바이더 타입이 `<Pg>*` 접두사로 시작하므로, 불필요한 `Outbound`를 붙이지 않고 **`<Pg><Action>Request` / `<Pg><Action>Response`**(오류 본문은 `<Pg>ErrorResponse`)로 명명한다(예: `TossPaymentsConfirmRequest` / `TossPaymentsPaymentResponse`, `MavewayPayApproveRequest` / `MavewayPayApproveResponse`).
+  - 요청 DTO에 `*Payload`를 섞어 쓰지 않고 `Request ↔ Response` 대칭을 유지한다.
+  - 응답 내부의 중첩 하위 객체 DTO는 `<Pg><Name>Info` / `<Pg><Name>Detail`로 명명하며, `*WebhookPayload` 접미사는 추후 PG사로부터 수신하는 단방향 웹훅 이벤트 본문에만 한정해 사용한다.
 - **불변 레코드 & Forward-Compatibility**:
   - 외부 API 요청/응답 DTO는 모두 Java `record`로 작성하고 `@JsonIgnoreProperties(ignoreUnknown = true)`를 반드시 부여한다.
   - 응답 DTO의 컬렉션 필드는 Compact Constructor에서 `List.copyOf(...)`로 방어적 복사한다(`null` 허용 시 null-safe 유지).
@@ -59,15 +64,14 @@
 
 ---
 
-## 5. HTTP 멱등성·오류·전송 장애 전달 규칙 (PG SDK 표준)
+## 5. 프로바이더 클라이언트 작성 표준 · HTTP 멱등성·오류·전송 장애 전달 규칙 (PG SDK 표준)
 
-- **멱등성 헤더 지원**:
-  - 상태 변경 POST API(`confirm`, `chargeBilling`, `cancel`)는 호출자가 전달한 `idempotencyKey`가 존재할 때 `Idempotency-Key` HTTP 헤더를 전송한다.
-- **PG HTTP 오류 응답 보존 (`PgApiException`)**:
-  - `4xx` / `5xx` HTTP 오류 응답 본문(`code`, `message`)을 파싱(실패 시 자유 텍스트 마스킹)해 `TossPaymentsApiException`(`PgApiException` 하위)으로 전달한다.
-  - 상위 애플리케이션이 `is4xxClientError()`, `is5xxServerError()`, `matches(TossPaymentsErrorCode)`를 통해 비즈니스 예외 변환, 멱등 조회(`GET /v1/payments/orders/{orderId}`), 수단 비활성화 또는 대사 대상 적재를 직접 결정한다.
-- **전송 장애 마스킹 (`PgTransportException`)**:
-  - 타임아웃·네트워크 I/O 장애(`RestClientException`) 발생 시 민감경로·토큰을 마스킹한 `TossPaymentsTransportException`(`PgTransportException` 하위)을 던져 상위 애플리케이션이 미확정(`UNKNOWN`) 대사 대상으로 안전하게 분기할 수 있게 한다.
+- **프로바이더 클라이언트 메서드 5단계 작성 표준 (`v2.provider.<pg>.client.*Client`)**:
+  1. **1:1 엔드포인트 매핑 및 시그니처 통일**: 메서드 하나당 PG사의 공식 REST 엔드포인트 하나와 1:1로 매핑하며, 파라미터 순서는 `(Auth auth, [String pathVar...], [RequestDto request], [String idempotencyKey]) -> ResponseDto`로 통일한다. 비즈니스 로직이나 미사용 필드를 포함한 래퍼 인증 객체를 두지 않고, 특정 PG 전용 파라미터(예: `mid`)는 해당 PG의 Request DTO 또는 전용 인자로 받는다.
+  2. **HTTP 호출 전 즉시 검증 (Fail-Fast)**: `RestClientFactory.withBasicAuth(...)` / `withBearerAuth(...)`로 인증 뷰를 파생하고, URI 경로 변수는 `PathSegmentValidator.requireSafe(value, "fieldName")`로 검증하며, 요청 본문 DTO는 `Objects.requireNonNull(request, ...)`로 확인한 뒤 HTTP 호출을 실행한다.
+  3. **멱등성 헤더 지원**: 상태 변경 API(`confirm`, `chargeBilling`, `cancel` 등)는 PG 스펙이 멱등 헤더를 지원할 때 선택 인자 `idempotencyKey`가 비어 있지 않은 경우에만 `Idempotency-Key` 등 PG 규격 멱등 헤더를 전송한다.
+  4. **PG HTTP 오류 응답 보존 (`PgApiException`)**: `4xx` / `5xx` HTTP 오류 응답 본문(`code`, `message` 등)을 파싱(실패 시 `SensitiveDataMasker.maskFreeText(...)` 마스킹)해 `<Pg>ApiException`(`PgApiException` 하위)으로 전달한다. 상위 애플리케이션이 `is4xxClientError()`, `is5xxServerError()`, `matches(...)`를 통해 비즈니스 예외 변환, 멱등 조회, 수단 비활성화 또는 대사 대상 적재를 직접 결정한다.
+  5. **전송 장애 마스킹 (`PgTransportException`)**: 호출 전체를 `executeRequest(operation, () -> ...)`로 감싸 타임아웃·네트워크 I/O 장애(`RestClientException`) 발생 시 민감경로·토큰을 마스킹한 `<Pg>TransportException`(`PgTransportException` 하위)을 던지되, `cause.getMessage()`에 민감 정보가 포함되어 있으면 `cause` 자체를 제거(`null`)해 상위 애플리케이션이 미확정(`UNKNOWN`) 대사 대상으로 안전하게 분기할 수 있게 한다.
 
 ---
 
@@ -83,7 +87,7 @@
 
 ## 7. 코드 문서화(Javadoc) 규칙
 
-모든 프로덕션 코드(`src/main/java/com/nebp/pginterface/v2`)는 신규 작성 및 수정 시 아래 3단계 문서화 규칙을 반드시 충족해야 한다.
+모든 프로덕션 코드(`src/main/java/com/nebp/pginterface/v2`)는 신규 작성 및 수정 시 아래 3단계 문서화 및 공식 레퍼런스 링크 규칙을 반드시 충족해야 한다.
 
 - **패키지별 문서화 (`package-info.java`)**:
   - `com.nebp.pginterface.v2` 이하 모든 패키지 디렉터리(상위 그룹 패키지 포함)에는 `package-info.java`를 두어 해당 패키지의 역할, 주요 구성요소 및 아키텍처 의존 경계를 한글 Javadoc(`/** ... */`)으로 설명한다.
@@ -95,6 +99,9 @@
   - 모든 메서드(`public`, package-private, `private` 헬퍼, 정적 팩토리, `toString()` 오버라이드 포함)와 명시적 생성자 상단에 수행 동작, 파라미터·반환·예외 의미를 한글 Javadoc으로 작성한다.
   - 단, `record` Compact 생성자(`public Foo { ... }`)에는 파라미터 목록이 없으므로 `@param` 태그를 쓰지 않고 검증·방어적 복사 동작만 기술한다.
   - 제네릭 기호(`<T>`)나 태그성 표기는 `{@code ...}`로 감싸 Javadoc HTML 파싱 오류를 방지한다.
+- **PG 공식 API 문서 링크 명시 (`@see`)**:
+  - 프로바이더 `*Client` 클래스와 각 API 호출 메서드의 Javadoc에는 해당 PG 공식 API 레퍼런스 문서 섹션을 가리키는 `@see <a href="...">...</a>` 링크를 반드시 명시한다.
+  - URL 프래그먼트(`#...`)에 한글 등 비ASCII 문자가 포함된 경우 Gradle `javadoc` 태스크(`-Xdoclint:syntax,html,reference`)의 URI 검증을 통과하도록 RFC 3986 퍼센트 인코딩을 적용한다.
 - **자동 검증 및 PR 점검**:
   - `SourceDocumentationTest`(AST `DocTrees` 전수 검사)와 Gradle `javadoc` 태스크(`check` 연동, `-Xdoclint:syntax,html,reference`)를 통해 누락이나 문법 오류가 있으면 `./gradlew clean build`가 실패한다.
 
@@ -105,16 +112,16 @@
 코드 변경 및 병합 전 아래 항목을 확인하고, 전체 테스트·문서화·복잡도·아키텍처 검증(`PgArchitectureTest`, `SourceDocumentationTest`, `CodeComplexityTest`, `javadoc`)을 통과해야 한다.
 
 1. `src/main`이 `spring-boot-starter-web`이나 `application.yml`, `@SpringBootApplication`을 포함하지 않는가?
-2. `v2.core`가 `v2.provider.*`를 참조하지 않으며, 클래스명에 `V2`가 포함되지 않고 `provider.tosspayments` 타입이 `TossPayments*`로 통일되었는가? (`PgArchitectureTest` 자동 검증)
+2. `v2.core`가 `v2.provider.*`를 참조하지 않으며, 클래스명에 `V2`가 포함되지 않고 `provider.<pg>` 타입이 정식 PG사 접두사(`TossPayments*`, `MavewayPay*` 등)로 통일되었으며 `v2.core` HTTP·유틸 클래스에 불필요한 `Pg` 접두사가 없는가? (`PgArchitectureTest` 자동 검증)
 3. 모든 Spring Bean이 `"v2..."` 명시적 이름과 `nebp.pg.v2.*` 프로퍼티를 사용하는가? (`PgArchitectureTest` 자동 검증)
 4. `RestTemplate`, `WebClient`, `FeignClient`가 전혀 사용되지 않았는가? (`PgArchitectureTest` 자동 검증)
-5. 모든 `provider..dto` 클래스가 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`인가? (`PgArchitectureTest` 자동 검증)
+5. 모든 `provider..dto` 클래스가 `<Pg><Action>Request` / `<Pg><Action>Response`(오류 본문 `<Pg>ErrorResponse`) 네이밍과 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`를 따르는가? (`PgArchitectureTest` 자동 검증)
 6. 외부 HTTP 클라이언트에 양수 `connectTimeout` / `readTimeout`이 명시되었으며, 스토어별 인증 키가 설정 파일에 고정되지 않고 요청마다 `HttpAuth`(`BasicAuth`, `BearerAuth`) 및 `RestClientFactory`로 동적 전달되는가?
 7. Path Variable 입력값에 대한 공백·경로 탐색(`..`, `/`, `\`) 검증이 `PathSegmentValidator.requireSafe(...)`로 수행되는가?
 8. 상태 변경 API(`confirm`, `chargeBilling`, `cancel`)가 `Idempotency-Key` 헤더를 지원하며 비즈니스 로직 없이 순수 1:1 요청·응답 DTO 계약을 지키는가?
 9. HTTP 오류(`4xx`/`5xx`)가 `PgApiException`(`TossPaymentsApiException`)으로, Timeout/네트워크 장애가 마스킹된 `PgTransportException`(`TossPaymentsTransportException`)으로 변환되어 상위 애플리케이션이 안전하게 분기할 수 있는가?
 10. 헤더, URI 경로, JSON 바디, 예외 메시지·원인 예외, `toString()`(`BasicAuth`, `BearerAuth` 포함) 어디에도 평문 비밀값이 남지 않는가?
-11. 모든 패키지의 `package-info.java`, 모든 파일(클래스·인터페이스·`record`·`enum`)의 책임 주석, 모든 메서드·생성자의 동작 주석이 누락 및 doclint 오류 없이 작성되었는가? (`SourceDocumentationTest`, `./gradlew javadoc` 자동 검증)
+11. 모든 패키지의 `package-info.java`, 모든 파일(클래스·인터페이스·`record`·`enum`)의 책임 주석, 모든 메서드·생성자의 동작 주석(프로바이더 `*Client` API 메서드의 공식 문서 `@see` 링크 포함)이 누락 및 doclint 오류 없이 작성되었는가? (`SourceDocumentationTest`, `./gradlew javadoc` 자동 검증)
 12. 하나의 클래스나 메서드가 과도한 복잡도를 가지거나 여러 책임(SRP 위반)을 동시에 가지고 있지 않은가? (`CodeComplexityTest` 자동 검증 및 단일 책임 분리 리뷰)
 
 ### 필수 검증 명령
