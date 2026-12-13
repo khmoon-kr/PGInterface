@@ -107,9 +107,11 @@
 
 ---
 
-## 8. PR / 병합 리뷰 12대 체크리스트
+## 8. PR / 병합 리뷰 체크리스트
 
 코드 변경 및 병합 전 아래 항목을 확인하고, 전체 테스트·문서화·복잡도·아키텍처 검증(`PgArchitectureTest`, `SourceDocumentationTest`, `CodeComplexityTest`, `javadoc`)을 통과해야 한다.
+
+### 8.1 공통 PR / 병합 리뷰 12대 체크리스트
 
 1. `src/main`이 `spring-boot-starter-web`이나 `application.yml`, `@SpringBootApplication`을 포함하지 않는가?
 2. `v2.core`가 `v2.provider.*`를 참조하지 않으며, 클래스명에 `V2`가 포함되지 않고 `provider.<pg>` 타입이 정식 PG사 접두사(`TossPayments*`, `MavewayPay*` 등)로 통일되었으며 `v2.core` HTTP·유틸 클래스에 불필요한 `Pg` 접두사가 없는가? (`PgArchitectureTest` 자동 검증)
@@ -124,7 +126,22 @@
 11. 모든 패키지의 `package-info.java`, 모든 파일(클래스·인터페이스·`record`·`enum`)의 책임 주석, 모든 메서드·생성자의 동작 주석(프로바이더 `*Client` API 메서드의 공식 문서 `@see` 링크 포함)이 누락 및 doclint 오류 없이 작성되었는가? (`SourceDocumentationTest`, `./gradlew javadoc` 자동 검증)
 12. 하나의 클래스나 메서드가 과도한 복잡도를 가지거나 여러 책임(SRP 위반)을 동시에 가지고 있지 않은가? (`CodeComplexityTest` 자동 검증 및 단일 책임 분리 리뷰)
 
-### 필수 검증 명령
+### 8.2 신규 PG 프로바이더 추가 전용 병합 체크리스트 (10대 항목)
+
+신규 PG 프로바이더(`v2.provider.<pg>`)를 추가하거나 기존 PG에 신규 엔드포인트를 확장하는 PR은 위 **8.1 공통 12대 체크리스트**에 더해 아래 10대 항목을 **모두** 통과해야 병합할 수 있다. PR 본문 복사용 점검표 템플릿은 [신규 PG 프로바이더 확장 가이드](./docs/provider-extension-guide.md) 4장을 참고한다.
+
+1. **패키지 구조 및 `package-info.java` 완비**: `v2.provider.<pg>` 및 하위 `config`, `client`, `dto`, `exception` 모든 디렉터리에 역할과 아키텍처 의존 경계를 설명하는 한글 `package-info.java`가 존재하며 빈 패키지 디렉터리가 없는가? (`SourceDocumentationTest` 자동 검증)
+2. **정식 PG사 접두사 통일 & `PgArchitectureTest` 규칙 등록**: 모든 최상위 클래스·레코드·열거형이 결제수단·약칭과 혼동되지 않는 정식 PG사명(`<Pg>*`, 예: `TossPayments*`, `MavewayPay*`)으로 시작하고 `V2`가 포함되지 않았으며, `PgArchitectureTest`에 해당 프로바이더 접두사 검증 `@ArchTest`가 추가되었는가?
+3. **프로퍼티 기본값 무설정 기동 & 격리 `RestClient` 구성**: `<Pg>Properties`가 `nebp.pg.v2.<pg>` prefix와 `@DefaultValue`(양수 `connectTimeout`/`readTimeout`, `http`/`https` `baseUrl` 검증, 스토어별 시크릿·인증 키 미포함)를 사용해 YAML 설정 없이도 기동되며, `<Pg>RestClientConfig`가 전역 `RestClientCustomizer` 등록 없이 `RestClientFactory.createJsonClient(...)`와 기본 Bean 이름(`<pg>RestClient`, `@Qualifier("<pg>RestClient")`)으로 격리 구성되었는가?
+4. **순수 1:1 엔드포인트 매핑 & 비즈니스 로직 완전 배제**: `<Pg>Client`가 원장 금액 대조·결제수단 DB 영속화·빌링키 암복호화·복합 시나리오 조율·재시도 판단 없이 공식 REST 엔드포인트와 1:1 매핑되고, `(Auth auth, [String pathVar...], [RequestDto request], [String idempotencyKey]) -> ResponseDto` 시그니처 순서와 호출 전 Fail-Fast 검증(`RestClientFactory.withBasicAuth`/`withBearerAuth`, `PathSegmentValidator.requireSafe`, `Objects.requireNonNull`)을 지키는가?
+5. **멱등성 헤더 조건부 전송**: 상태 변경 API(승인, 빌링 과금, 취소 등)가 해당 PG 스펙의 멱등성 헤더를 지원할 때 선택 인자 `idempotencyKey`가 비어 있지 않은 경우에만 PG 규격 멱등 헤더를 전송하는가?
+6. **DTO 네이밍 대칭 & 역직렬화 안전성**: 요청·응답 DTO가 `Outbound`/`Payload` 없이 `<Pg><Action>Request` / `<Pg><Action>Response`(오류 본문 `<Pg>ErrorResponse`, 중첩 하위 객체 `<Pg><Name>Info` / `<Pg><Name>Detail`, 단방향 수신 웹훅만 `*WebhookPayload`)로 명명되었고, 불변 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)` + 선택 요청 필드 `@JsonInclude(JsonInclude.Include.NON_NULL)` + 응답 컬렉션 `List.copyOf(...)` 방어적 복사가 적용되었는가?
+7. **공통 예외 계층 상속 및 원인 예외(`cause`) 민감정보 차단**: `<Pg>ApiException`(`PgApiException` 상속, 에러 코드 매칭 헬퍼 제공)과 `<Pg>TransportException`(`PgTransportException` 상속, `executeRequest` 감싸기 및 `cause.getMessage()` 민감정보 포함 시 `cause = null` 제거)이 구현되어 상위 애플리케이션이 `4xx`/`5xx`/전송 장애(`UNKNOWN` 대사)를 일관되게 분기할 수 있는가?
+8. **신규 PG 민감정보 Zero-Leak 4대 경로 점검**: 신규 PG 고유의 인증 헤더, 민감 URI 경로(`RestClientOptions.uriMasker` 또는 `SensitiveDataMasker`), 민감 JSON 필드·자유 텍스트(`SensitiveDataMasker`), 민감 인증·키 필드를 보유한 요청/응답 `record`의 `toString()` `[MASKED]` 오버라이드가 빠짐없이 적용되었는가?
+9. **공식 API 레퍼런스 `@see` Javadoc & SRP·복잡도 한도 준수**: 모든 클래스·레코드·열거형·메서드·생성자에 한글 Javadoc과 공식 PG API 레퍼런스 `@see <a href="...">`(비ASCII `#...` 프래그먼트 RFC 3986 퍼센트 인코딩)가 작성되었고, 파일 ≤ 320줄·클래스당 메서드/생성자 ≤ 12개·메서드 본문 ≤ 45줄·순환 복잡도 ≤ 10 한도를 준수하는가(엔드포인트 다수 시 역할별 `*Client` 분리)? (`SourceDocumentationTest`, `CodeComplexityTest`, `./gradlew javadoc` 자동 검증)
+10. **슬라이스·컨텍스트 테스트 및 프로바이더 사용 설명서 동기화**: `@RestClientTest(<Pg>Client.class)`(멀티 스토어 인증 헤더 격리, 미지 JSON 필드 무시, 경로 탐색 차단, `4xx`/`5xx` 에러 변환, 타임아웃 전송 예외 및 로그 마스킹 검증), `PgContextBindingTest`(YAML 무설정 기본값 기동·기본 Bean 이름 등록 검증), 그리고 `docs/providers/<pg>.md` 사용 설명서 작성 및 `README.md` 문서 가이드 표 연결이 함께 완료되었는가?
+
+### 8.3 필수 검증 명령
 
 ```bash
 ./gradlew clean build
@@ -136,11 +153,12 @@
 
 - **`main` 직접 커밋/푸시 금지**: 모든 기능 추가·수정·리팩터링·문서 작업은 목적별 별도 브랜치(`feat/*`, `fix/*`, `refactor/*`, `chore/*`, `docs/*`)를 생성해 작업한다.
 - **PR 생성 전 변경점(Diff) 필수 리뷰**:
-  1. PR을 열기 전 반드시 `git diff origin/main...HEAD`(또는 전체 스테이징 변경점)를 위 **8장 12대 병합 체크리스트**와 대조해 변경점 셀프 리뷰를 수행한다.
-  2. 특히 **패키지별 `package-info.java` 설명, 파일(클래스) 책임 주석, 메서드·생성자 주석** 및 **단일 책임·복잡도 분리 여부**가 변경·추가된 코드에 모두 정확히 반영되었는지 확인한다.
-  3. `./gradlew clean build`를 실행해 컴파일, 단위/슬라이스 테스트, `PgArchitectureTest`, `SourceDocumentationTest`, `CodeComplexityTest`, `javadoc` 검증이 모두 통과하는지 확인한다.
-  4. 셀프 리뷰에서 발견된 누락·위반 사항은 PR 생성 전에 즉시 수정하고 재검증한다.
+  1. PR을 열기 전 반드시 `git diff origin/main...HEAD`(또는 전체 스테이징 변경점)를 위 **8.1 공통 12대 병합 체크리스트**와 대조해 변경점 셀프 리뷰를 수행한다.
+  2. 신규 PG 프로바이더를 추가(`v2.provider.<pg>`)하거나 PG 엔드포인트를 확장하는 작업이라면 **8.2 신규 PG 프로바이더 추가 전용 10대 병합 체크리스트**까지 함께 대조해 셀프 리뷰한다.
+  3. 특히 **패키지별 `package-info.java` 설명, 파일(클래스) 책임 주석, 메서드·생성자 주석** 및 **단일 책임·복잡도 분리 여부**가 변경·추가된 코드에 모두 정확히 반영되었는지 확인한다.
+  4. `./gradlew clean build`를 실행해 컴파일, 단위/슬라이스 테스트, `PgArchitectureTest`, `SourceDocumentationTest`, `CodeComplexityTest`, `javadoc` 검증이 모두 통과하는지 확인한다.
+  5. 셀프 리뷰에서 발견된 누락·위반 사항은 PR 생성 전에 즉시 수정하고 재검증한다.
 - **PR 생성 및 리뷰 요청**:
   1. 검증이 완료된 작업 브랜치를 원격에 푸시(`git push -u origin <branch>`)한다.
-  2. `gh pr create --base main --head <branch>`로 PR을 생성하며, PR 본문에 **변경 요약**, **PR 전 변경점 리뷰 결과(12대 병합 체크리스트 점검표)**, **테스트/문서화/복잡도/빌드 검증 결과**를 포함해 리뷰를 요청한다.
+  2. `gh pr create --base main --head <branch>`로 PR을 생성하며, PR 본문에 **변경 요약**, **PR 전 변경점 리뷰 결과(8.1 공통 12대 병합 체크리스트 점검표, 신규 PG 추가·확장 시 8.2 신규 PG 프로바이더 추가 전용 10대 병합 체크리스트 점검표 추가 포함)**, **테스트/문서화/복잡도/빌드 검증 결과**를 포함해 리뷰를 요청한다.
 
