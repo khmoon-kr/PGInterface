@@ -115,11 +115,11 @@ public record MavewayPayApproveRequest(
 ```
 
 ### 3.4 공급사 예외 (`MavewayPayApiException` / `MavewayPayTransportException`)
-- `ProviderApiException`과 `ProviderTransportException`을 상속해 상위 앱이 공통 예외 또는 PG 전용 예외(`matches(...)`)로 모두 분기할 수 있게 합니다.
+- `ExternalApiException`과 `ExternalTransportException`을 상속해 상위 앱이 공통 예외 또는 PG 전용 예외(`matches(...)`)로 모두 분기할 수 있게 합니다.
 - `MavewayPayTransportException.from(...)`에서는 원인 예외(`cause`) 메시지가 `SensitiveDataMasker.maskFreeText(...)`로 바뀌는 민감 문자열을 포함하면 `cause`를 `null`로 제거해야 합니다.
 
 ```java
-public class MavewayPayApiException extends ProviderApiException {
+public class MavewayPayApiException extends ExternalApiException {
 
     public MavewayPayApiException(HttpStatusCode httpStatus, String errorCode, String errorMessage) {
         super("MavewayPay API error [" + httpStatus.value() + "] " + errorCode + ": " + errorMessage,
@@ -133,7 +133,7 @@ public class MavewayPayApiException extends ProviderApiException {
 ```
 
 ```java
-public class MavewayPayTransportException extends ProviderTransportException {
+public class MavewayPayTransportException extends ExternalTransportException {
 
     public MavewayPayTransportException(String operation, String maskedMessage, Throwable cause) {
         super(operation, maskedMessage, cause);
@@ -228,7 +228,7 @@ public class MavewayPayClient {
 4. **순수 1:1 엔드포인트 매핑 & 비즈니스 로직 완전 배제**: `<Pg>Client`가 원장 대조·결제수단 DB 저장·빌링키 암복호화·복합 조율·재시도 판단 없이 공식 REST 엔드포인트와 1:1 매핑되고, `(Auth auth, [pathVars...], [RequestDto], [idempotencyKey]) -> ResponseDto` 시그니처 순서 및 호출 전 Fail-Fast 검증(`RestClientFactory.withBasicAuth`/`withBearerAuth`, `PathSegmentValidator.requireSafe`, `Objects.requireNonNull`)을 지키는가?
 5. **멱등성 헤더 조건부 전송**: 상태 변경 API(`approve`/`confirm`/`chargeBilling`/`cancel` 등)가 PG 스펙의 멱등성 헤더를 지원할 때 비어 있지 않은 `idempotencyKey`에 한해 PG 규격 멱등 헤더를 전송하는가?
 6. **DTO 네이밍 대칭 & 역직렬화 안전성**: 요청·응답 DTO가 `Outbound`/`Payload` 없이 `<Pg><Action>Request` / `<Pg><Action>Response`(오류 `<Pg>ErrorResponse`, 하위 객체 `<Pg><Name>Info`/`Detail`, 단방향 웹훅만 `*WebhookPayload`)로 명명되었고, 불변 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)` + 선택 요청 필드 `@JsonInclude(JsonInclude.Include.NON_NULL)` + 응답 컬렉션 `List.copyOf(...)` 방어적 복사가 적용되었는가?
-7. **공통 예외 계층 상속 및 원인 예외(`cause`) 민감정보 차단**: `<Pg>ApiException`(`ProviderApiException` 상속, `matches(...)` 헬퍼 제공)과 `<Pg>TransportException`(`ProviderTransportException` 상속, `executeRequest` 변환 및 `cause.getMessage()` 민감정보 포함 시 `cause = null` 제거)이 구현되었는가?
+7. **공통 예외 계층 상속 및 원인 예외(`cause`) 민감정보 차단**: `<Pg>ApiException`(`ExternalApiException` 상속, `matches(...)` 헬퍼 제공)과 `<Pg>TransportException`(`ExternalTransportException` 상속, `executeRequest` 변환 및 `cause.getMessage()` 민감정보 포함 시 `cause = null` 제거)이 구현되었는가?
 8. **신규 PG 민감정보 Zero-Leak 4대 경로 점검**: 새 PG 고유의 인증 헤더, 민감 URI 패턴(`RestClientOptions.uriMasker` 또는 `SensitiveDataMasker`), 민감 JSON 비밀 필드·자유 텍스트(`SensitiveDataMasker`), 민감 필드를 보유한 요청/응답 `record`의 `toString()` `[MASKED]` 오버라이드가 모두 적용되었는가?
 9. **공식 API 레퍼런스 `@see` Javadoc & SRP·복잡도 한도 준수**: 모든 클래스·레코드·열거형·메서드·생성자의 한글 Javadoc과 공식 문서 `@see <a href="...">`(비ASCII 앵커 RFC 3986 퍼센트 인코딩)가 작성되었고, 파일 ≤ **320줄**, 클래스당 메서드·생성자 ≤ **12개**, 메서드 본문 ≤ **45줄**, McCabe 순환 복잡도 ≤ **10** 한도를 지키는가(엔드포인트 다수 시 역할별 `*Client` 분리)?
 10. **슬라이스·컨텍스트 테스트 및 사용 설명서 동기화**: `@RestClientTest(<Pg>Client.class)`(멀티 스토어 인증 헤더 분리, `unknown` JSON 필드 무시, 경로 탐색 차단, `4xx`/`5xx` 에러 파싱, 타임아웃 전송 예외 및 로그 마스킹 검증), `PgContextBindingTest`(YAML 무설정 기본값 기동·기본 Bean 이름 등록 검증), `docs/providers/<pg>.md` 사용 설명서 작성 및 `README.md` 문서 가이드 표 연결이 함께 완료되었는가?
@@ -246,7 +246,7 @@ public class MavewayPayClient {
 - [ ] **4. 순수 1:1 Client · Fail-Fast**: 비즈니스 로직 배제, `(Auth, [pathVars], [RequestDto], [idempotencyKey])` 시그니처 순서, `RestClientFactory.withBasicAuth`/`withBearerAuth` + `PathSegmentValidator.requireSafe` + `Objects.requireNonNull` 검증
 - [ ] **5. 멱등성 헤더**: 상태 변경 API에서 비어 있지 않은 `idempotencyKey` 전달 시 PG 규격 멱등 헤더 전송
 - [ ] **6. DTO 네이밍 · 불변 `record`**: `<Pg><Action>Request` / `<Pg><Action>Response` (`Outbound`/`Payload` 미사용), `@JsonIgnoreProperties(ignoreUnknown = true)`, 선택 요청 필드 `@JsonInclude(NON_NULL)`, 응답 리스트 `List.copyOf`
-- [ ] **7. 공통 예외 · `cause` 차단**: `<Pg>ApiException` (`ProviderApiException` 상속) 및 `<Pg>TransportException` (`ProviderTransportException` 상속, 민감 `cause` 제거) 구현
+- [ ] **7. 공통 예외 · `cause` 차단**: `<Pg>ApiException` (`ExternalApiException` 상속) 및 `<Pg>TransportException` (`ExternalTransportException` 상속, 민감 `cause` 제거) 구현
 - [ ] **8. Zero-Leak 4대 마스킹**: 인증 헤더, 민감 URI(`RestClientOptions.uriMasker`/`SensitiveDataMasker`), 민감 JSON/자유 텍스트, 민감 `record`의 `toString()` `[MASKED]` 오버라이드 완료
 - [ ] **9. `@see` Javadoc · 복잡도 한도**: 한글 Javadoc + 공식 API `@see` 링크(RFC 3986 퍼센트 인코딩) 작성 및 `CodeComplexityTest` 한도(파일 ≤320줄, 메서드 ≤12개/45줄, CC ≤10) 준수
 - [ ] **10. 테스트 · 사용 설명서 동기화**: `@RestClientTest` + `PgContextBindingTest` 추가, `docs/providers/<pg>.md` 작성 및 `README.md` 문서 가이드 연결 완료

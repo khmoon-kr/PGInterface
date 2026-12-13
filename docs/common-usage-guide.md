@@ -30,7 +30,7 @@
 | 복합 결제 시나리오 조율 | 결제수단 분기, 빌링키 발급 직후 초회 과금 등 조율 | 공식 REST 엔드포인트와 **1:1 메서드**만 제공 |
 | HTTP 통신·인증 | 스토어별 인증 정보(`BasicAuth`·`BearerAuth`) 조회 후 전달 | `RestClientFactory`로 커넥션 풀 공유 및 요청 단위 헤더 주입 |
 | 보안·로깅 | 애플리케이션 감사 로그 관리 | 헤더·URI·JSON 본문·예외 메시지/원인 **자동 마스킹** |
-| 오류·장애 판단 | 비즈니스 예외 변환, 멱등 조회, 수단 비활성화, 배치 대사 | HTTP `4xx`/`5xx` → `ProviderApiException`, 전송 장애 → `ProviderTransportException` |
+| 오류·장애 판단 | 비즈니스 예외 변환, 멱등 조회, 수단 비활성화, 배치 대사 | HTTP `4xx`/`5xx` → `ExternalApiException`, 전송 장애 → `ExternalTransportException` |
 
 ---
 
@@ -105,13 +105,13 @@ BearerAuth bearerAuth = BearerAuth.of(storeAccessToken);
 
 ## 4. 공통 예외 처리 및 결제 정합성(대사) 가이드
 
-모든 프로바이더 클라이언트의 예외는 코어 계층의 [`ProviderApiException`](../src/main/java/com/nebp/pginterface/v2/core/exception/ProviderApiException.java) 또는 [`ProviderTransportException`](../src/main/java/com/nebp/pginterface/v2/core/exception/ProviderTransportException.java)을 상속합니다.
+모든 프로바이더 클라이언트의 예외는 코어 계층의 [`ExternalApiException`](../src/main/java/com/nebp/pginterface/v2/core/exception/ExternalApiException.java) 또는 [`ExternalTransportException`](../src/main/java/com/nebp/pginterface/v2/core/exception/ExternalTransportException.java)을 상속합니다.
 
 ```text
 RuntimeException
- ├── ProviderApiException          (HTTP 4xx / 5xx 응답 수신)
+ ├── ExternalApiException          (HTTP 4xx / 5xx 응답 수신)
  │    └── TossPaymentsApiException
- └── ProviderTransportException    (타임아웃·네트워크 단절 등 응답 미수신)
+ └── ExternalTransportException    (타임아웃·네트워크 단절 등 응답 미수신)
       └── TossPaymentsTransportException
 ```
 
@@ -120,13 +120,13 @@ RuntimeException
 | 결과 유형 | 예외/상태 | PG 반영 가능성 | 상위 애플리케이션 권장 처리 |
 |---|---|---|---|
 | **정상 응답 (`2xx`)** | DTO 반환 | 확정 응답 수신 | 원장 기대 금액·주문번호·상태(`DONE` 등) 대조 후 거래 확정 |
-| **HTTP `4xx` 오류** | `ProviderApiException` (`is4xxClientError() == true`) | 일반적으로 거절/오류 (단, 이미 처리된 결제 코드는 예외) | 프로바이더 에러 코드 확인 후 비즈니스 예외 매핑, 중복 처리 코드(`ALREADY_PROCESSED_*`)면 단건 조회로 멱등 복구, 무효 빌링키 코드는 결제수단 `INACTIVE` 전환 |
-| **HTTP `5xx` 오류** | `ProviderApiException` (`is5xxServerError() == true`) | **불확실 (PG 내부 처리 후 응답 실패 가능)** | **즉시 실패 확정 금지.** 거래 상태를 `UNKNOWN`으로 적재하고 PG 단건 조회 API 또는 배치 대사로 최종 상태 확인 |
-| **전송/타임아웃 장애** | `ProviderTransportException` | **불확실 (PG 도달·승인 완료 가능)** | **즉시 실패 확정 금지.** `getOperation()` 확인 후 `UNKNOWN` 적재 및 단건 조회·대사 대상으로 전환 |
+| **HTTP `4xx` 오류** | `ExternalApiException` (`is4xxClientError() == true`) | 일반적으로 거절/오류 (단, 이미 처리된 결제 코드는 예외) | 프로바이더 에러 코드 확인 후 비즈니스 예외 매핑, 중복 처리 코드(`ALREADY_PROCESSED_*`)면 단건 조회로 멱등 복구, 무효 빌링키 코드는 결제수단 `INACTIVE` 전환 |
+| **HTTP `5xx` 오류** | `ExternalApiException` (`is5xxServerError() == true`) | **불확실 (PG 내부 처리 후 응답 실패 가능)** | **즉시 실패 확정 금지.** 거래 상태를 `UNKNOWN`으로 적재하고 PG 단건 조회 API 또는 배치 대사로 최종 상태 확인 |
+| **전송/타임아웃 장애** | `ExternalTransportException` | **불확실 (PG 도달·승인 완료 가능)** | **즉시 실패 확정 금지.** `getOperation()` 확인 후 `UNKNOWN` 적재 및 단건 조회·대사 대상으로 전환 |
 
 ### 4.2 공통 예외 처리 코드 패턴
 
-상위 공통 결제 서비스나 배치 대사기에서는 프로바이더별 예외뿐 아니라 공통 부모 예외인 `ProviderApiException` / `ProviderTransportException`으로도 일관된 분기 처리가 가능합니다.
+상위 공통 결제 서비스나 배치 대사기에서는 프로바이더별 예외뿐 아니라 공통 부모 예외인 `ExternalApiException` / `ExternalTransportException`으로도 일관된 분기 처리가 가능합니다.
 
 ```java
 try {
@@ -138,14 +138,14 @@ try {
     );
     // 2. 상위 애플리케이션에서 원장 금액·상태 검증 수행
     verifyLedgerAndComplete(orderId, expectedAmount, response.totalAmount(), response.status());
-} catch (ProviderApiException ex) {
+} catch (ExternalApiException ex) {
     // 필요 시 특정 PG 예외로 다운캐스팅 또는 matches(...) 헬퍼로 세부 에러 코드 분기
     if (ex.is5xxServerError()) {
         markUnknownForReconciliation(orderId, ex.getHttpStatus().value(), ex.getErrorCode());
     } else if (ex.is4xxClientError()) {
         handleClientRejection(orderId, ex.getErrorCode(), ex.getErrorMessage());
     }
-} catch (ProviderTransportException ex) {
+} catch (ExternalTransportException ex) {
     // ex.getMessage()는 민감 경로(/v1/billing/[MASKED] 등)가 이미 마스킹되어 안전하게 로깅 가능
     log.warn("PG 전송 장애 발생 operation={} orderId={} msg={}", ex.getOperation(), orderId, ex.getMessage());
     markUnknownForReconciliation(orderId, null, "TRANSPORT_" + ex.getOperation());
@@ -172,7 +172,7 @@ try {
 1. **HTTP 헤더**: `Authorization` 헤더는 인증 스킴만 보존하고 값을 가립니다 (`Basic [MASKED]`, `Bearer [MASKED]`, 그 외 `[MASKED]`).
 2. **URI 경로**: `/v1/billing/{billingKey}` 경로 로깅 및 전송 예외 메시지 기록 시 `/v1/billing/[MASKED]`로 치환합니다 (`/v1/billing/authorizations/...` 발급 경로 제외).
 3. **JSON 본문**: `billingKey`, `secretKey`, `clientKey`, `authKey`, `accessToken` JSON 필드 값을 `"[MASKED]"`로 치환합니다.
-4. **자유 텍스트 및 원인 예외(`cause`)**: `ProviderTransportException` 생성자에서 `SensitiveDataMasker.maskFreeText(...)`를 적용하며, 하위 원인 예외(`getCause()`) 메시지에 민감 패턴이 포함되어 있으면 원인 예외 자체를 제거(`null`)해 스택트레이스 유출도 차단합니다.
+4. **자유 텍스트 및 원인 예외(`cause`)**: `ExternalTransportException` 생성자에서 `SensitiveDataMasker.maskFreeText(...)`를 적용하며, 하위 원인 예외(`getCause()`) 메시지에 민감 패턴이 포함되어 있으면 원인 예외 자체를 제거(`null`)해 스택트레이스 유출도 차단합니다.
 
 ---
 

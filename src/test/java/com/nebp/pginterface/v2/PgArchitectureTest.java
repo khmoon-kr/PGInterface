@@ -117,12 +117,13 @@ class PgArchitectureTest {
 
     /**
      * 도메인·공급사 독립적인 코어 계층({@code v2.core..})의 모든 타입 이름에
-     * 불필요한 {@code Pg} 접두사가 포함되지 않았는지 검증합니다.
+     * 불필요한 {@code Pg} 또는 {@code Provider} 접두사가 포함되지 않았는지 검증합니다.
      */
     @ArchTest
-    static final ArchRule coreClassesMustNotStartWithPg =
+    static final ArchRule coreClassesMustNotUsePgOrProviderPrefix =
             noClasses().that().resideInAPackage("..v2.core..")
-                    .should().haveSimpleNameStartingWith("Pg");
+                    .should().haveSimpleNameStartingWith("Pg")
+                    .orShould().haveSimpleNameStartingWith("Provider");
 
     /**
      * 중첩 클래스, 합성 클래스 및 {@code package-info}를 제외한 최상위 소스 타입만 선별하는

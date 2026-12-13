@@ -1,6 +1,6 @@
 package com.nebp.pginterface.v2.provider.tosspayments.exception;
 
-import com.nebp.pginterface.v2.core.exception.ProviderTransportException;
+import com.nebp.pginterface.v2.core.exception.ExternalTransportException;
 import com.nebp.pginterface.v2.core.support.SensitiveDataMasker;
 import org.springframework.web.client.RestClientException;
 
@@ -11,7 +11,7 @@ import org.springframework.web.client.RestClientException;
  * <p>예외 메시지와 원인 예외 검사 시 {@link SensitiveDataMasker}를 적용하여
  * {@code /v1/billing/{billingKey}} 등 민감 경로가 평문으로 노출되지 않도록 차단합니다.
  */
-public class TossPaymentsTransportException extends ProviderTransportException {
+public class TossPaymentsTransportException extends ExternalTransportException {
 
     /**
      * 작업명과 마스킹된 메시지, 안전한 원인 예외를 담아 토스페이먼츠 전송 예외를 생성합니다.
