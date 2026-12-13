@@ -24,7 +24,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 
 | 문서 | 대상 독자 | 주요 내용 |
 |---|---|---|
-| [**공통 사용 설명서**](./docs/common-usage-guide.md) | 페이먼트·배치·어드민 앱 개발자 | 책임 경계, Spring 연동 및 `application.yml`, 멀티 스토어 `HttpAuth`(`BasicAuth`·`BearerAuth`), `PgApiException`·`PgTransportException` 기반 대사 분기, `RestClientFactory`·보안 마스킹·테스트 가이드 |
+| [**공통 사용 설명서**](./docs/common-usage-guide.md) | 페이먼트·배치·어드민 앱 개발자 | 책임 경계, Spring 연동 및 `application.yml`, 멀티 스토어 `HttpAuth`(`BasicAuth`·`BearerAuth`), `ProviderApiException`·`ProviderTransportException` 기반 대사 분기, `RestClientFactory`·보안 마스킹·테스트 가이드 |
 | [**토스페이먼츠 프로바이더 가이드**](./docs/providers/tosspayments.md) | 토스페이먼츠 연동 개발자 | `TossPaymentsClient` Bean·프로퍼티, 5개 API 상세 매핑, 실무 호출 코드 예제, `TossPaymentsErrorCode` 대응 표 |
 | [**신규 PG 프로바이더 확장 가이드**](./docs/provider-extension-guide.md) | 신규 PG(`MavewayPay` 등) 추가 개발자 | 표준 디렉터리 구조, `<Pg><Action>Request`/`Response` 네이밍, 5단계 클라이언트 구현 템플릿, **신규 PG 추가 10대 병합 체크리스트 및 PR 점검표 템플릿** |
 | [**개발 및 코드 리뷰 규칙 (AGENTS.md)**](./AGENTS.md) | 라이브러리 기여자·리뷰어 | 설계·보안·Javadoc·복잡도 규칙, **공통 12대 병합 체크리스트 & 신규 PG 추가 10대 병합 체크리스트** |
@@ -35,7 +35,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 
 ### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG·도메인 독립 인프라
 - `http`: `RestClientFactory`, `RestClientOptions`, `RestClientLoggingInterceptor`, `HttpAuth`(`BasicAuth`, `BearerAuth`)
-- `exception`: `PgApiException`(HTTP `4xx`/`5xx`), `PgTransportException`(타임아웃·네트워크 장애 마스킹)
+- `exception`: `ProviderApiException`(HTTP `4xx`/`5xx`), `ProviderTransportException`(타임아웃·네트워크 장애 마스킹)
 - `support`: `SensitiveDataMasker`, `PathSegmentValidator`
 
 ### 2. 공급사 계층 (`com.nebp.pginterface.v2.provider.<pg>`)
@@ -69,7 +69,7 @@ try {
             orderId
     );
     // 상위 애플리케이션에서 원장 금액(response.totalAmount()) 및 status("DONE") 검증·반영
-} catch (PgApiException ex) {
+} catch (ProviderApiException ex) {
     if (ex instanceof TossPaymentsApiException tossEx
             && tossEx.matches(TossPaymentsErrorCode.ALREADY_PROCESSED_PAYMENT)) {
         TossPaymentsPaymentResponse existing = tossPaymentsClient.getPaymentByOrderId(storeAuth, orderId);
@@ -79,7 +79,7 @@ try {
     } else {
         // 4xx 에러 코드 기반 비즈니스 예외 매핑
     }
-} catch (PgTransportException ex) {
+} catch (ProviderTransportException ex) {
     // 타임아웃·네트워크 장애 시 즉시 실패 확정하지 않고 미확정(UNKNOWN) 적재
 }
 ```

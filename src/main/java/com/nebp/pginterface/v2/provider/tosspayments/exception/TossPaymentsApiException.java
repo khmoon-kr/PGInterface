@@ -1,16 +1,16 @@
 package com.nebp.pginterface.v2.provider.tosspayments.exception;
 
-import com.nebp.pginterface.v2.core.exception.PgApiException;
+import com.nebp.pginterface.v2.core.exception.ProviderApiException;
 import org.springframework.http.HttpStatusCode;
 
 /**
  * 토스페이먼츠 REST API 호출 중 HTTP 4xx 또는 5xx 오류 응답을 수신했을 때 발생하는 예외입니다.
  *
- * <p>공통 {@link PgApiException}을 상속해 HTTP 상태 코드와 토스페이먼츠 응답 본문의
+ * <p>공통 {@link ProviderApiException}을 상속해 HTTP 상태 코드와 토스페이먼츠 응답 본문의
  * {@code code}·{@code message}를 보존하며, {@link #matches(TossPaymentsErrorCode)}를 통해
  * 상위 애플리케이션이 에러 코드별 후속 처리를 분기할 수 있게 합니다.
  */
-public class TossPaymentsApiException extends PgApiException {
+public class TossPaymentsApiException extends ProviderApiException {
 
     /**
      * HTTP 상태 코드와 토스페이먼츠 에러 코드·메시지를 담아 예외를 생성합니다.
