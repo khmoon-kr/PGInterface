@@ -1,0 +1,217 @@
+# PGInterface 공통 사용 설명서
+
+`PGInterface`(`com.nebp.pginterface.v2`)는 페이먼트·배치·어드민 애플리케이션이 외부 PG REST API를 안전하고 일관되게 호출할 수 있도록 설계된 **순수 1:1 PG API 클라이언트 SDK**입니다.  
+이 문서는 특정 PG사(토스페이먼츠 등)에 종속되지 않는 **공통 연동 방식, 동적 인증, 예외·대사 처리, 보안 마스킹 및 테스트 방법**을 안내합니다.
+
+- 토스페이먼츠 상세 API 사용법: [토스페이먼츠 프로바이더 가이드](./providers/tosspayments.md)
+- 새로운 PG 프로바이더 추가 방법: [신규 PG 프로바이더 확장 가이드](./provider-extension-guide.md)
+- 라이브러리 개발·코드 리뷰 규칙: [AGENTS.md](../AGENTS.md)
+
+---
+
+## 1. 아키텍처 및 책임 경계
+
+서비스 계층 구조에서 `PGInterface`와 상위 애플리케이션의 역할은 명확히 분리되어 있습니다.
+
+```text
+[페이먼트 / 배치 / 어드민 애플리케이션]  ← 비즈니스 조율, 원장 검증, 결제수단 DB 저장·암복호화, 재시도·대사
+                 │
+                 ▼
+[PGInterface (v2.core + v2.provider.*)]   ← 1:1 PG API 호출, 동적 인증 헤더, DTO 직렬화, 마스킹 로깅, 예외 변환
+                 │
+                 ▼
+[외부 PG사 REST API]                      ← TossPayments, MavewayPay 등
+```
+
+| 책임 영역 | 상위 애플리케이션 (페이먼트·배치·어드민) | `PGInterface` 라이브러리 |
+|---|---|---|
+| 원장 금액·상태 검증 | 주문 기대 금액과 PG 응답 `totalAmount`·`status` 대조 | 수행하지 않음(원시 응답 DTO 그대로 반환) |
+| 빌링키 영속화·암호화 | DB 저장 및 KMS/AES-GCM 암복호화 관리 | 저장소 없음(요청 시 전달받은 평문 키를 전달만 수행) |
+| 복합 결제 시나리오 조율 | 결제수단 분기, 빌링키 발급 직후 초회 과금 등 조율 | 공식 REST 엔드포인트와 **1:1 메서드**만 제공 |
+| HTTP 통신·인증 | 스토어별 인증 정보(`BasicAuth`·`BearerAuth`) 조회 후 전달 | `RestClientFactory`로 커넥션 풀 공유 및 요청 단위 헤더 주입 |
+| 보안·로깅 | 애플리케이션 감사 로그 관리 | 헤더·URI·JSON 본문·예외 메시지/원인 **자동 마스킹** |
+| 오류·장애 판단 | 비즈니스 예외 변환, 멱등 조회, 수단 비활성화, 배치 대사 | HTTP `4xx`/`5xx` → `PgApiException`, 전송 장애 → `PgTransportException` |
+
+---
+
+## 2. 호스트 애플리케이션 연동 및 설정
+
+### 2.1 라이브러리 적용 및 Spring Bean 스캔
+`PGInterface`는 `AutoConfiguration`이나 `application.yml`을 내장하지 않는 순수 `java-library`입니다.
+
+1. 애플리케이션의 `@SpringBootApplication` 컴포넌트 스캔 범위에 `com.nebp.pginterface`가 포함되어 있으면 별도 설정 없이 모든 프로바이더 `*Config` 및 `*Client` Bean이 등록됩니다.
+2. 스캔 범위를 제한하는 프로젝트라면 필요한 프로바이더의 설정과 클라이언트만 선택적으로 `@Import`할 수 있습니다.
+
+```java
+@SpringBootApplication
+@Import({
+        TossPaymentsRestClientConfig.class,
+        TossPaymentsClient.class
+})
+public class PaymentApplication {
+}
+```
+
+> [!NOTE]
+> `core` 패키지의 `RestClientFactory`, `BasicAuth`, `BearerAuth`, `PathSegmentValidator`, `SensitiveDataMasker`는 순수 정적 유틸/모델 클래스이므로 별도 Spring Bean으로 등록되지 않습니다.
+
+### 2.2 공통 `application.yml` 설정 (`nebp.pg.v2.<pg>`)
+멀티 스토어 환경에서는 가맹점마다 API 인증 키가 다르므로 **`secretKey`나 액세스 토큰을 `application.yml`에 고정하지 않습니다.** 설정 파일에는 PG별 공통 엔드포인트 URL과 네트워크 타임아웃만 정의합니다.
+
+```yaml
+nebp:
+  pg:
+    v2:
+      tosspayments:
+        base-url: https://api.tosspayments.com
+        connect-timeout: 5s
+        read-timeout: 20s
+```
+
+- 모든 프로퍼티 클래스(`*Properties`)는 `@DefaultValue` 기본값을 제공하므로 `application.yml` 항목을 생략해도 기본 설정으로 정상 기동됩니다.
+- `base-url`은 반드시 `http` 또는 `https` 스킴이어야 하며, `connect-timeout`과 `read-timeout`은 모두 `0`보다 큰 양수(`> 0`)여야 합니다.
+
+### 2.3 PG별 `RestClient` 격리 원칙
+- `PGInterface`는 전역 `RestClientCustomizer` Bean을 등록하지 않으므로 호스트 앱의 다른 `RestClient` / `WebClient` 설정에 영향을 주지 않습니다.
+- 각 프로바이더는 기본 Spring Bean 이름(`<pg>RestClient`, `<pg>Client`, 예: `tossPaymentsRestClient`, `tossPaymentsClient`)을 사용하며, 여러 PG가 동시에 등록되더라도 `@Qualifier("<pg>RestClient")`로 정확히 구분 주입됩니다.
+
+---
+
+## 3. 멀티 스토어 동적 인증 (`HttpAuth`)
+
+[`HttpAuth`](../src/main/java/com/nebp/pginterface/v2/core/http/HttpAuth.java)는 요청 단위로 `Authorization` 헤더를 동적 설정하는 봉인 인터페이스(`sealed interface`)로, [`BasicAuth`](../src/main/java/com/nebp/pginterface/v2/core/http/BasicAuth.java)와 [`BearerAuth`](../src/main/java/com/nebp/pginterface/v2/core/http/BearerAuth.java)를 제공합니다.
+
+### 3.1 인증 객체 생성 방법
+
+```java
+// 1) 시크릿 키를 username으로 두고 password는 빈 문자열로 보내는 Basic 인증 (예: 토스페이먼츠)
+BasicAuth secretOnlyAuth = BasicAuth.of(storeSecretKey);
+
+// 2) username과 password 쌍을 모두 사용하는 Basic 인증
+BasicAuth pairAuth = BasicAuth.of(merchantUsername, merchantPassword);
+
+// 3) OAuth2 / JWT 액세스 토큰 기반 Bearer 인증
+BearerAuth bearerAuth = BearerAuth.of(storeAccessToken);
+```
+
+### 3.2 Fail-Fast 입력값 검증 및 `toString()` 차단
+- **`BasicAuth`**: `username`이 `null`/공백이거나, 콜론(`:`), 공백 문자, ISO 제어 문자(개행 `\r`, `\n` 등)를 포함하면 HTTP 호출 전에 즉시 `IllegalArgumentException`을 발생시킵니다. `password`가 `null`이면 빈 문자열(`""`)로 정규화하고 제어 문자 포함 여부를 검증합니다.
+- **`BearerAuth`**: `token`이 `null`/공백이거나 공백 문자·ISO 제어 문자를 포함하면 즉시 `IllegalArgumentException`을 발생시킵니다.
+- **로그 안전성**: 두 레코드 모두 `toString()`이 오버라이드되어 있어 로그나 디버그 출력 시 자격 증명이 평문으로 노출되지 않습니다.
+  - `BasicAuth.toString()` → `"BasicAuth[username=[MASKED], password=[MASKED]]"`
+  - `BearerAuth.toString()` → `"BearerAuth[token=[MASKED]]"`
+
+---
+
+## 4. 공통 예외 처리 및 결제 정합성(대사) 가이드
+
+모든 프로바이더 클라이언트의 예외는 코어 계층의 [`PgApiException`](../src/main/java/com/nebp/pginterface/v2/core/exception/PgApiException.java) 또는 [`PgTransportException`](../src/main/java/com/nebp/pginterface/v2/core/exception/PgTransportException.java)을 상속합니다.
+
+```text
+RuntimeException
+ ├── PgApiException          (HTTP 4xx / 5xx 응답 수신)
+ │    └── TossPaymentsApiException
+ └── PgTransportException    (타임아웃·네트워크 단절 등 응답 미수신)
+      └── TossPaymentsTransportException
+```
+
+### 4.1 응답/예외별 권장 분기 표
+
+| 결과 유형 | 예외/상태 | PG 반영 가능성 | 상위 애플리케이션 권장 처리 |
+|---|---|---|---|
+| **정상 응답 (`2xx`)** | DTO 반환 | 확정 응답 수신 | 원장 기대 금액·주문번호·상태(`DONE` 등) 대조 후 거래 확정 |
+| **HTTP `4xx` 오류** | `PgApiException` (`is4xxClientError() == true`) | 일반적으로 거절/오류 (단, 이미 처리된 결제 코드는 예외) | 프로바이더 에러 코드 확인 후 비즈니스 예외 매핑, 중복 처리 코드(`ALREADY_PROCESSED_*`)면 단건 조회로 멱등 복구, 무효 빌링키 코드는 결제수단 `INACTIVE` 전환 |
+| **HTTP `5xx` 오류** | `PgApiException` (`is5xxServerError() == true`) | **불확실 (PG 내부 처리 후 응답 실패 가능)** | **즉시 실패 확정 금지.** 거래 상태를 `UNKNOWN`으로 적재하고 PG 단건 조회 API 또는 배치 대사로 최종 상태 확인 |
+| **전송/타임아웃 장애** | `PgTransportException` | **불확실 (PG 도달·승인 완료 가능)** | **즉시 실패 확정 금지.** `getOperation()` 확인 후 `UNKNOWN` 적재 및 단건 조회·대사 대상으로 전환 |
+
+### 4.2 공통 예외 처리 코드 패턴
+
+상위 공통 결제 서비스나 배치 대사기에서는 프로바이더별 예외뿐 아니라 공통 부모 예외인 `PgApiException` / `PgTransportException`으로도 일관된 분기 처리가 가능합니다.
+
+```java
+try {
+    // 1. 각 프로바이더 클라이언트 호출 (예: tossPaymentsClient.confirm(...))
+    TossPaymentsPaymentResponse response = tossPaymentsClient.confirm(
+            BasicAuth.of(storeSecretKey),
+            new TossPaymentsConfirmRequest(paymentKey, orderId, expectedAmount),
+            orderId
+    );
+    // 2. 상위 애플리케이션에서 원장 금액·상태 검증 수행
+    verifyLedgerAndComplete(orderId, expectedAmount, response.totalAmount(), response.status());
+} catch (PgApiException ex) {
+    // 필요 시 특정 PG 예외로 다운캐스팅 또는 matches(...) 헬퍼로 세부 에러 코드 분기
+    if (ex.is5xxServerError()) {
+        markUnknownForReconciliation(orderId, ex.getHttpStatus().value(), ex.getErrorCode());
+    } else if (ex.is4xxClientError()) {
+        handleClientRejection(orderId, ex.getErrorCode(), ex.getErrorMessage());
+    }
+} catch (PgTransportException ex) {
+    // ex.getMessage()는 민감 경로(/v1/billing/[MASKED] 등)가 이미 마스킹되어 안전하게 로깅 가능
+    log.warn("PG 전송 장애 발생 operation={} orderId={} msg={}", ex.getOperation(), orderId, ex.getMessage());
+    markUnknownForReconciliation(orderId, null, "TRANSPORT_" + ex.getOperation());
+}
+```
+
+---
+
+## 5. 코어 HTTP · 보안 유틸리티 상세 (`v2.core`)
+
+### 5.1 [`RestClientFactory`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientFactory.java) & [`RestClientOptions`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientOptions.java)
+- **기반 클라이언트 생성 (`createJsonClient`)**:
+  - `JdkClientHttpRequestFactory`(Java `HttpClient` 기반 `connectTimeout` + `readTimeout`)를 구성하고, `@RestClientTest`용 `RestClientCustomizer`를 먼저 적용한 뒤 `.baseUrl(...)`, `Content-Type`/`Accept: application/json`, [`RestClientLoggingInterceptor`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientLoggingInterceptor.java)를 설정해 외부 커스터마이저가 기본 URL·헤더·로깅을 덮어쓰지 못하게 합니다.
+- **동적 인증 클라이언트 파생 (`withAuth` / `withBasicAuth` / `withBearerAuth`)**:
+  - 기반 `RestClient`의 `.mutate().defaultHeaders(auth::apply).build()`를 사용하므로 매 요청마다 새 TCP 커넥션 풀이나 로깅 인터셉터를 만들지 않고 하부 리소스를 안전하게 공유합니다.
+- **커스텀 URI 마스커 지정**:
+  - 기본 [`SensitiveDataMasker#maskUri`](../src/main/java/com/nebp/pginterface/v2/core/support/SensitiveDataMasker.java) 외에 신규 PG의 민감 경로 패턴이 필요하면 `new RestClientOptions(clientName, baseUrl, connectTimeout, readTimeout, customUriMasker)`로 전달할 수 있습니다.
+
+### 5.2 [`PathSegmentValidator`](../src/main/java/com/nebp/pginterface/v2/core/support/PathSegmentValidator.java)
+- URI 경로 변수(`paymentKey`, `billingKey`, `orderId` 등)를 삽입하기 전에 `PathSegmentValidator.requireSafe(value, "fieldName")`를 호출합니다.
+- `null` 또는 공백 문자열, `/`, `\`, `..`, 공백 문자, ISO 제어 문자가 포함된 경우 HTTP 호출 전에 즉시 `IllegalArgumentException`을 던져 경로 조작(Path Traversal)을 원천 차단합니다.
+
+### 5.3 [`SensitiveDataMasker`](../src/main/java/com/nebp/pginterface/v2/core/support/SensitiveDataMasker.java) (4대 누출 차단)
+1. **HTTP 헤더**: `Authorization` 헤더는 인증 스킴만 보존하고 값을 가립니다 (`Basic [MASKED]`, `Bearer [MASKED]`, 그 외 `[MASKED]`).
+2. **URI 경로**: `/v1/billing/{billingKey}` 경로 로깅 및 전송 예외 메시지 기록 시 `/v1/billing/[MASKED]`로 치환합니다 (`/v1/billing/authorizations/...` 발급 경로 제외).
+3. **JSON 본문**: `billingKey`, `secretKey`, `clientKey`, `authKey`, `accessToken` JSON 필드 값을 `"[MASKED]"`로 치환합니다.
+4. **자유 텍스트 및 원인 예외(`cause`)**: `PgTransportException` 생성자에서 `SensitiveDataMasker.maskFreeText(...)`를 적용하며, 하위 원인 예외(`getCause()`) 메시지에 민감 패턴이 포함되어 있으면 원인 예외 자체를 제거(`null`)해 스택트레이스 유출도 차단합니다.
+
+---
+
+## 6. 호스트 애플리케이션 테스트 작성 가이드
+
+### 6.1 비즈니스 서비스 단위 테스트 (클라이언트 Mocking)
+상위 애플리케이션의 결제 서비스 단위 테스트에서는 `TossPaymentsClient` 등 프로바이더 클라이언트를 `@Mock` / `@MockitoBean`으로 대체하여 원장 검증·예외 분기·대사 적재 로직을 검증합니다.
+
+```java
+@ExtendWith(MockitoExtension.class)
+class PaymentConfirmServiceTest {
+
+    @Mock
+    private TossPaymentsClient tossPaymentsClient;
+
+    @Test
+    void marksTransactionUnknownWhenTransportExceptionOccurs() {
+        when(tossPaymentsClient.confirm(any(), any(), anyString()))
+                .thenThrow(new TossPaymentsTransportException("confirm", "Read timed out", null));
+
+        // 상위 서비스가 실패(FAILED)가 아닌 미확정(UNKNOWN) 상태로 저장하는지 검증
+    }
+}
+```
+
+### 6.2 HTTP 계약/통합 슬라이스 테스트 (`@RestClientTest`)
+프로바이더 클라이언트 호출부 및 설정 프로퍼티 바인딩을 검증할 때는 `@RestClientTest`와 `MockRestServiceServer`를 함께 사용할 수 있습니다.
+
+```java
+@RestClientTest(TossPaymentsClient.class)
+@Import(TossPaymentsRestClientConfig.class)
+@ExtendWith(OutputCaptureExtension.class)
+class TossPaymentsIntegrationSliceTest {
+
+    @Autowired
+    private TossPaymentsClient client;
+
+    @Autowired
+    private MockRestServiceServer server;
+}
+```
+- `OutputCaptureExtension`으로 캡처한 로그(`CapturedOutput`)에 스토어 시크릿 키, Base64 인코딩 토큰, 평문 `billingKey`가 포함되지 않는지 함께 검증하는 것을 권장합니다.
