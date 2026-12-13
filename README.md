@@ -26,8 +26,8 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 |---|---|---|
 | [**공통 사용 설명서**](./docs/common-usage-guide.md) | 페이먼트·배치·어드민 앱 개발자 | 책임 경계, Spring 연동 및 `application.yml`, 멀티 스토어 `HttpAuth`(`BasicAuth`·`BearerAuth`), `PgApiException`·`PgTransportException` 기반 대사 분기, `RestClientFactory`·보안 마스킹·테스트 가이드 |
 | [**토스페이먼츠 프로바이더 가이드**](./docs/providers/tosspayments.md) | 토스페이먼츠 연동 개발자 | `TossPaymentsClient` Bean·프로퍼티, 5개 API 상세 매핑, 실무 호출 코드 예제, `TossPaymentsErrorCode` 대응 표 |
-| [**신규 PG 프로바이더 확장 가이드**](./docs/provider-extension-guide.md) | 신규 PG(`MavewayPay` 등) 추가 개발자 | 표준 디렉터리 구조, `<Pg><Action>Request`/`Response` 네이밍, 5단계 클라이언트 구현 템플릿, ArchUnit·문서화·복잡도 검증 절차 |
-| [**개발 및 코드 리뷰 규칙 (AGENTS.md)**](./AGENTS.md) | 라이브러리 기여자·리뷰어 | 설계·보안·Javadoc·복잡도 규칙과 PR 12대 병합 체크리스트 |
+| [**신규 PG 프로바이더 확장 가이드**](./docs/provider-extension-guide.md) | 신규 PG(`MavewayPay` 등) 추가 개발자 | 표준 디렉터리 구조, `<Pg><Action>Request`/`Response` 네이밍, 5단계 클라이언트 구현 템플릿, **신규 PG 추가 10대 병합 체크리스트 및 PR 점검표 템플릿** |
+| [**개발 및 코드 리뷰 규칙 (AGENTS.md)**](./AGENTS.md) | 라이브러리 기여자·리뷰어 | 설계·보안·Javadoc·복잡도 규칙, **공통 12대 병합 체크리스트 & 신규 PG 추가 10대 병합 체크리스트** |
 
 ---
 

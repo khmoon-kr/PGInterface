@@ -216,12 +216,42 @@ public class MavewayPayClient {
 
 ---
 
-## 4. 마스킹 · 복잡도 · 테스트 체크리스트
+## 4. 신규 PG 프로바이더 추가 병합 체크리스트
 
-신규 PG를 추가한 뒤 PR을 생성하기 전 아래 항목을 반드시 완료합니다.
+신규 PG(`v2.provider.<pg>`)를 구현한 뒤 `main` 병합 PR을 생성할 때는 [AGENTS.md](../AGENTS.md) **8.1 공통 12대 체크리스트**와 함께 아래 **신규 PG 프로바이더 추가 전용 10대 병합 체크리스트**를 모두 확인하고 통과해야 합니다.
 
-1. **`SensitiveDataMasker` 확인**: 새 PG의 인증 헤더, 민감 URI 패턴, JSON 비밀 필드(`secret`, `pin` 등)가 있다면 `SensitiveDataMasker` 또는 `RestClientOptions.uriMasker`에 마스킹 규칙을 추가합니다.
-2. **`PgArchitectureTest` 규칙 등록**: 신규 프로바이더 패키지 최상위 타입이 `<Pg>*` 접두사로 시작하는지 검증하는 `@ArchTest` 규칙을 추가합니다.
-3. **`CodeComplexityTest` 한도 준수**: 프로덕션 소스 파일 ≤ **320줄**, 클래스당 메서드·생성자 ≤ **12개**, 메서드 본문 ≤ **45줄**, McCabe 순환 복잡도 ≤ **10**. (엔드포인트가 많다면 `*PaymentClient`, `*BillingClient` 등으로 분리합니다.)
-4. **`@RestClientTest` 슬라이스 테스트 작성**: 멀티 스토어 인증 헤더 분리, `unknown` JSON 필드 무시, 경로 탐색 차단, `4xx`/`5xx` 에러 파싱, 타임아웃 전송 예외 및 로그 마스킹 검증 테스트를 작성합니다.
-5. **최종 빌드 검증**: `./gradlew clean build`로 단위/슬라이스 테스트, `PgArchitectureTest`, `SourceDocumentationTest`, `CodeComplexityTest`, `:javadoc` (`-Xdoclint:syntax,html,reference`) 전체 통과를 확인합니다.
+### 4.1 10대 필수 점검 항목
+
+1. **패키지 구조 및 `package-info.java` 완비**: `v2.provider.<pg>` 및 하위 `config`, `client`, `dto`, `exception` 모든 패키지 디렉터리에 역할·아키텍처 경계를 설명하는 한글 `package-info.java`가 존재하며 빈 디렉터리가 없는가? (`SourceDocumentationTest` 자동 검증)
+2. **정식 PG사 접두사 통일 & `PgArchitectureTest` 규칙 등록**: 모든 최상위 타입이 결제수단·약칭과 혼동되지 않는 정식 PG사명(`<Pg>*`)으로 시작하고 `V2`가 없으며, `PgArchitectureTest`에 신규 프로바이더 접두사 검증 `@ArchTest`가 추가되었는가?
+3. **프로퍼티 기본값 무설정 기동 & 격리 `RestClient` 구성**: `<Pg>Properties`가 `nebp.pg.v2.<pg>` prefix와 `@DefaultValue`(양수 타임아웃, `http`/`https` URL 검증, 스토어 인증 키 미포함)를 제공해 YAML 설정 없이도 기동되며, `<Pg>RestClientConfig`가 전역 `RestClientCustomizer` 등록 없이 `RestClientFactory.createJsonClient(...)`와 기본 Bean 이름(`<pg>RestClient`)으로 격리 구성되었는가?
+4. **순수 1:1 엔드포인트 매핑 & 비즈니스 로직 완전 배제**: `<Pg>Client`가 원장 대조·결제수단 DB 저장·빌링키 암복호화·복합 조율·재시도 판단 없이 공식 REST 엔드포인트와 1:1 매핑되고, `(Auth auth, [pathVars...], [RequestDto], [idempotencyKey]) -> ResponseDto` 시그니처 순서 및 호출 전 Fail-Fast 검증(`RestClientFactory.withBasicAuth`/`withBearerAuth`, `PathSegmentValidator.requireSafe`, `Objects.requireNonNull`)을 지키는가?
+5. **멱등성 헤더 조건부 전송**: 상태 변경 API(`approve`/`confirm`/`chargeBilling`/`cancel` 등)가 PG 스펙의 멱등성 헤더를 지원할 때 비어 있지 않은 `idempotencyKey`에 한해 PG 규격 멱등 헤더를 전송하는가?
+6. **DTO 네이밍 대칭 & 역직렬화 안전성**: 요청·응답 DTO가 `Outbound`/`Payload` 없이 `<Pg><Action>Request` / `<Pg><Action>Response`(오류 `<Pg>ErrorResponse`, 하위 객체 `<Pg><Name>Info`/`Detail`, 단방향 웹훅만 `*WebhookPayload`)로 명명되었고, 불변 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)` + 선택 요청 필드 `@JsonInclude(JsonInclude.Include.NON_NULL)` + 응답 컬렉션 `List.copyOf(...)` 방어적 복사가 적용되었는가?
+7. **공통 예외 계층 상속 및 원인 예외(`cause`) 민감정보 차단**: `<Pg>ApiException`(`PgApiException` 상속, `matches(...)` 헬퍼 제공)과 `<Pg>TransportException`(`PgTransportException` 상속, `executeRequest` 변환 및 `cause.getMessage()` 민감정보 포함 시 `cause = null` 제거)이 구현되었는가?
+8. **신규 PG 민감정보 Zero-Leak 4대 경로 점검**: 새 PG 고유의 인증 헤더, 민감 URI 패턴(`RestClientOptions.uriMasker` 또는 `SensitiveDataMasker`), 민감 JSON 비밀 필드·자유 텍스트(`SensitiveDataMasker`), 민감 필드를 보유한 요청/응답 `record`의 `toString()` `[MASKED]` 오버라이드가 모두 적용되었는가?
+9. **공식 API 레퍼런스 `@see` Javadoc & SRP·복잡도 한도 준수**: 모든 클래스·레코드·열거형·메서드·생성자의 한글 Javadoc과 공식 문서 `@see <a href="...">`(비ASCII 앵커 RFC 3986 퍼센트 인코딩)가 작성되었고, 파일 ≤ **320줄**, 클래스당 메서드·생성자 ≤ **12개**, 메서드 본문 ≤ **45줄**, McCabe 순환 복잡도 ≤ **10** 한도를 지키는가(엔드포인트 다수 시 역할별 `*Client` 분리)?
+10. **슬라이스·컨텍스트 테스트 및 사용 설명서 동기화**: `@RestClientTest(<Pg>Client.class)`(멀티 스토어 인증 헤더 분리, `unknown` JSON 필드 무시, 경로 탐색 차단, `4xx`/`5xx` 에러 파싱, 타임아웃 전송 예외 및 로그 마스킹 검증), `PgContextBindingTest`(YAML 무설정 기본값 기동·기본 Bean 이름 등록 검증), `docs/providers/<pg>.md` 사용 설명서 작성 및 `README.md` 문서 가이드 표 연결이 함께 완료되었는가?
+
+### 4.2 PR 본문 복사용 점검표 템플릿
+
+신규 PG 추가 PR을 열 때 아래 마크다운 체크리스트를 PR 본문에 복사해 자가 점검 결과를 기록합니다. (공통 12대 체크리스트는 [AGENTS.md](../AGENTS.md) 8.1을 함께 첨부합니다.)
+
+````markdown
+## 신규 PG 프로바이더 추가 병합 체크리스트 (`v2.provider.<pg>`)
+
+- [ ] **1. 패키지 · `package-info.java`**: `v2.provider.<pg>` 및 `config`, `client`, `dto`, `exception` 하위 패키지 전체에 한글 `package-info.java` 작성 및 빈 디렉터리 없음
+- [ ] **2. 정식 PG사 접두사 · `PgArchitectureTest`**: 모든 최상위 타입 `<Pg>*` 접두사 통일(`V2` 미포함) 및 `PgArchitectureTest`에 신규 `@ArchTest` 접두사 규칙 등록
+- [ ] **3. 프로퍼티 · 격리 `RestClient`**: `<Pg>Properties` (`nebp.pg.v2.<pg>`, `@DefaultValue` 무설정 기동, 시크릿 키 미포함) 및 `<Pg>RestClientConfig` (`RestClientFactory.createJsonClient`, 기본 Bean 이름 `<pg>RestClient`) 구성
+- [ ] **4. 순수 1:1 Client · Fail-Fast**: 비즈니스 로직 배제, `(Auth, [pathVars], [RequestDto], [idempotencyKey])` 시그니처 순서, `RestClientFactory.withBasicAuth`/`withBearerAuth` + `PathSegmentValidator.requireSafe` + `Objects.requireNonNull` 검증
+- [ ] **5. 멱등성 헤더**: 상태 변경 API에서 비어 있지 않은 `idempotencyKey` 전달 시 PG 규격 멱등 헤더 전송
+- [ ] **6. DTO 네이밍 · 불변 `record`**: `<Pg><Action>Request` / `<Pg><Action>Response` (`Outbound`/`Payload` 미사용), `@JsonIgnoreProperties(ignoreUnknown = true)`, 선택 요청 필드 `@JsonInclude(NON_NULL)`, 응답 리스트 `List.copyOf`
+- [ ] **7. 공통 예외 · `cause` 차단**: `<Pg>ApiException` (`PgApiException` 상속) 및 `<Pg>TransportException` (`PgTransportException` 상속, 민감 `cause` 제거) 구현
+- [ ] **8. Zero-Leak 4대 마스킹**: 인증 헤더, 민감 URI(`RestClientOptions.uriMasker`/`SensitiveDataMasker`), 민감 JSON/자유 텍스트, 민감 `record`의 `toString()` `[MASKED]` 오버라이드 완료
+- [ ] **9. `@see` Javadoc · 복잡도 한도**: 한글 Javadoc + 공식 API `@see` 링크(RFC 3986 퍼센트 인코딩) 작성 및 `CodeComplexityTest` 한도(파일 ≤320줄, 메서드 ≤12개/45줄, CC ≤10) 준수
+- [ ] **10. 테스트 · 사용 설명서 동기화**: `@RestClientTest` + `PgContextBindingTest` 추가, `docs/providers/<pg>.md` 작성 및 `README.md` 문서 가이드 연결 완료
+
+### 빌드 검증 결과
+- `./gradlew clean build` 통과 (`PgArchitectureTest`, `SourceDocumentationTest`, `CodeComplexityTest`, `:javadoc` 포함)
+````
+
