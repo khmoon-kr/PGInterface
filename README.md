@@ -1,50 +1,51 @@
-# PGInterface — 토스페이먼츠 백엔드 API 연동 라이브러리
+# PGInterface — 백엔드 PG API 연동 클라이언트 SDK
 
-**Java 17** 및 **Spring Boot 3.3.13** 기반의 **순수 PG API 클라이언트 SDK 라이브러리**(`com.nebp.pginterface.v2`)입니다.  
-PG별 전용 `RestClient` 인스턴스와 설정 프로퍼티(`nebp.pg.v2.*`)를 호스트 애플리케이션과 격리해 구성합니다.
+**Java 17** 및 **Spring Boot 3.3.13** 기반의 **순수 1:1 PG API 클라이언트 SDK 라이브러리**(`com.nebp.pginterface.v2`)입니다.  
+PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 위에 개별 PG 공급사 모듈(`provider.<pg>`)을 확장하는 구조로 설계되어 있습니다.
 
 ```text
-[페이먼트 / 배치 / 어드민 애플리케이션]  ← 원장 검증, 결제수단 DB 저장·암복호화, PG/액션 어댑터
+[페이먼트 / 배치 / 어드민 애플리케이션]  ← 원장 검증, 결제수단 DB 저장·암복호화, PG/액션 조율, 대사 판단
                  │
                  ▼
-[PGInterface]                            ← 1:1 PG API 호출, DTO 직렬화/역직렬화, 마스킹 로깅, API/전송 예외
+[PGInterface (v2.core + v2.provider.*)]   ← 1:1 PG API 호출, 동적 인증 헤더, 마스킹 로깅, API/전송 예외
                  │
                  ▼
-[TossPayments REST API]
+[외부 PG사 REST API]                      ← TossPayments, (확장 PG: MavewayPay 등)
 ```
 
-- HTTP 클라이언트는 **Spring `RestClient` 전용**(`RestTemplate`, `WebClient`, `FeignClient` 미사용)
-- 일반 라이브러리 JAR(`bootJar` 비활성화, `AutoConfiguration` 미사용, `src/main/resources/application.yml` 미포함)
+- **HTTP 클라이언트 단일화**: **Spring `RestClient` 전용**(`RestTemplate`, `WebClient`, `FeignClient` 미사용)
+- **순수 라이브러리 패키징**: `bootJar` 비활성화, `AutoConfiguration` 및 `src/main/resources/application.yml` 미포함
+- **호스트 앱 비침투 격리**: 전역 `RestClientCustomizer`를 등록하지 않고 PG별 격리된 `RestClient`를 구성하며, 멀티 스토어 인증 키(`BasicAuth`, `BearerAuth`)를 요청 단위로 동적 주입
+- **Zero-Leak 마스킹**: 인증 헤더(`Basic [MASKED]`, `Bearer [MASKED]`), 빌링키 URI(`/v1/billing/[MASKED]`), JSON 민감 필드, DTO `toString()`, 전송 예외 및 원인 예외(`cause`) 마스킹 보장
 
-## 패키지 구조
+---
 
-### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG·도메인 독립 HTTP/보안 인프라
-- `http`: `RestClientFactory`, `RestClientOptions`, `RestClientLoggingInterceptor`, `HttpAuth`(`BasicAuth`, `BearerAuth`) — 타임아웃·JSON 헤더·커스터마이저 격리가 적용된 기반 `RestClient` 생성, 요청 단위 동적 `Basic`/`Bearer` 인증 파생 및 마스킹 로깅
-- `exception`: `PgApiException`, `PgTransportException` — PG 서버 HTTP `4xx`/`5xx` 예외 및 마스킹된 전송 장애 예외 기본 클래스
-- `support`: `SensitiveDataMasker`, `PathSegmentValidator` — `Authorization`(`Basic`/`Bearer`) 헤더, `/v1/billing/[MASKED]` 경로, JSON 민감 필드·예외 메시지 마스킹 및 경로 세그먼트 검증
+## 문서 가이드 (사용 설명서)
 
-### 2. 토스페이먼츠 공급사 계층 (`com.nebp.pginterface.v2.provider.tosspayments`)
-- `config`: `TossPaymentsProperties` (`nebp.pg.v2.tosspayments` 공통 URL·타임아웃), `TossPaymentsRestClientConfig` (`RestClientFactory`로 `tossPaymentsRestClient` 전용 빌드)
-- `client.TossPaymentsClient` (`tossPaymentsClient`): 5개 토스페이먼츠 API와 1:1 매칭
-  - `confirm` (`POST /v1/payments/confirm`)
-  - `issueBillingKey` (`POST /v1/billing/authorizations/issue`)
-  - `chargeBilling` (`POST /v1/billing/{billingKey}`)
-  - `cancel` (`POST /v1/payments/{paymentKey}/cancel`)
-  - `getPaymentByOrderId` (`GET /v1/payments/orders/{orderId}`)
-- `dto`: `@JsonIgnoreProperties(ignoreUnknown = true)` 기반 불변 `record` DTO (`TossPaymentsConfirmRequest`, `TossPaymentsPaymentResponse`, `TossPaymentsBillingIssueRequest`, `TossPaymentsBillingIssueResponse`, `TossPaymentsBillingChargeRequest`, `TossPaymentsCancelRequest` 등)
-- `exception`: `TossPaymentsApiException`(`PgApiException` 하위), `TossPaymentsTransportException`(`PgTransportException` 하위), `TossPaymentsErrorCode`
+| 문서 | 대상 독자 | 주요 내용 |
+|---|---|---|
+| [**공통 사용 설명서**](./docs/common-usage-guide.md) | 페이먼트·배치·어드민 앱 개발자 | 책임 경계, Spring 연동 및 `application.yml`, 멀티 스토어 `HttpAuth`(`BasicAuth`·`BearerAuth`), `PgApiException`·`PgTransportException` 기반 대사 분기, `RestClientFactory`·보안 마스킹·테스트 가이드 |
+| [**토스페이먼츠 프로바이더 가이드**](./docs/providers/tosspayments.md) | 토스페이먼츠 연동 개발자 | `TossPaymentsClient` Bean·프로퍼티, 5개 API 상세 매핑, 실무 호출 코드 예제, `TossPaymentsErrorCode` 대응 표 |
+| [**신규 PG 프로바이더 확장 가이드**](./docs/provider-extension-guide.md) | 신규 PG(`MavewayPay` 등) 추가 개발자 | 표준 디렉터리 구조, `<Pg><Action>Request`/`Response` 네이밍, 5단계 클라이언트 구현 템플릿, ArchUnit·문서화·복잡도 검증 절차 |
+| [**개발 및 코드 리뷰 규칙 (AGENTS.md)**](./AGENTS.md) | 라이브러리 기여자·리뷰어 | 설계·보안·Javadoc·복잡도 규칙과 PR 12대 병합 체크리스트 |
 
-## 프로젝트 적용 방법
+---
 
-1. **소스 복사 또는 라이브러리 의존**: `src/main/java/com/nebp/pginterface/v2` 디렉터리를 애플리케이션 프로젝트에 포함하거나 JAR(`build/libs/pg-interface-0.1.0-SNAPSHOT.jar`)로 참조합니다.
-   - 애플리케이션 `@SpringBootApplication` 스캔 범위가 `com.nebp.pginterface` 이하라면 별도 설정 없이 Bean들이 스캔됩니다.
-2. **호스트 앱 비침투 격리 설계**:
-   - 기본 Spring Bean 이름(`tossPaymentsRestClient`, `tossPaymentsClient`, `tossPaymentsRestClientConfig`)을 사용하며 `@Qualifier`로 PG별 `RestClient`를 구분 주입합니다.
-   - 전역 `RestClientCustomizer`를 등록하지 않고 독립 `RestClient` 인스턴스를 빌드하므로 타 모듈 `RestClient` 설정에 영향을 주지 않습니다.
+## 패키지 구조 요약
 
-## `application.yml` 설정 및 호출 예시
+### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG·도메인 독립 인프라
+- `http`: `RestClientFactory`, `RestClientOptions`, `RestClientLoggingInterceptor`, `HttpAuth`(`BasicAuth`, `BearerAuth`)
+- `exception`: `PgApiException`(HTTP `4xx`/`5xx`), `PgTransportException`(타임아웃·네트워크 장애 마스킹)
+- `support`: `SensitiveDataMasker`, `PathSegmentValidator`
 
-멀티 스토어 환경에서는 가맹점별 `secretKey`를 `application.yml`에 고정하지 않고 공통 URL·타임아웃만 설정합니다.
+### 2. 공급사 계층 (`com.nebp.pginterface.v2.provider.<pg>`)
+- **`tosspayments`**: `TossPaymentsProperties`, `TossPaymentsRestClientConfig`, `TossPaymentsClient` (`confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`), 불변 `record` DTO, `TossPaymentsApiException` / `TossPaymentsTransportException` / `TossPaymentsErrorCode`
+
+---
+
+## Quick Start
+
+### 1. `application.yml` 공통 설정 (시크릿 키 고정 금지)
 
 ```yaml
 nebp:
@@ -56,7 +57,7 @@ nebp:
         read-timeout: 20s
 ```
 
-페이먼트·배치·어드민 애플리케이션의 어댑터/서비스 계층에서는 스토어별 `BasicAuth`와 요청 DTO를 조립해 `TossPaymentsClient`를 직접 호출하고, 반환된 DTO 또는 예외를 비즈니스 규칙에 맞게 처리합니다.
+### 2. 동적 인증 기반 호출 및 공통·전송 예외 분기
 
 ```java
 BasicAuth storeAuth = BasicAuth.of(storeSecretKey);
@@ -67,9 +68,10 @@ try {
             new TossPaymentsConfirmRequest(paymentKey, orderId, amount),
             orderId
     );
-    // 상위 페이먼트 앱에서 원장 금액(response.totalAmount()) 및 status("DONE") 검증·반영
-} catch (TossPaymentsApiException ex) {
-    if (ex.matches(TossPaymentsErrorCode.ALREADY_PROCESSED_PAYMENT)) {
+    // 상위 애플리케이션에서 원장 금액(response.totalAmount()) 및 status("DONE") 검증·반영
+} catch (PgApiException ex) {
+    if (ex instanceof TossPaymentsApiException tossEx
+            && tossEx.matches(TossPaymentsErrorCode.ALREADY_PROCESSED_PAYMENT)) {
         TossPaymentsPaymentResponse existing = tossPaymentsClient.getPaymentByOrderId(storeAuth, orderId);
         // 기존 승인 결과 기반 멱등 처리
     } else if (ex.is5xxServerError()) {
@@ -77,17 +79,19 @@ try {
     } else {
         // 4xx 에러 코드 기반 비즈니스 예외 매핑
     }
-} catch (TossPaymentsTransportException ex) {
+} catch (PgTransportException ex) {
     // 타임아웃·네트워크 장애 시 즉시 실패 확정하지 않고 미확정(UNKNOWN) 적재
 }
 ```
 
-## 빌드 및 테스트
+상세한 연동·테스트·대사 방법은 [공통 사용 설명서](./docs/common-usage-guide.md)와 [토스페이먼츠 프로바이더 가이드](./docs/providers/tosspayments.md)를 참고하세요.
+
+---
+
+## 빌드 및 검증
 
 ```bash
 ./gradlew clean build
 ```
 
-## 개발 및 리뷰 규칙
-
-- 라이브러리 설계·보안·예외 처리·Javadoc 문서화·복잡도 규칙과 PR 12대 병합 체크리스트는 [AGENTS.md](./AGENTS.md)를 참고하세요(`PgArchitectureTest`, `SourceDocumentationTest`, `CodeComplexityTest`, `javadoc` 태스크로 자동 검증 포함).
+컴파일, 단위·슬라이스 테스트, 아키텍처 규칙(`PgArchitectureTest`), Javadoc 누락 검사(`SourceDocumentationTest`), 복잡도·SRP 검사(`CodeComplexityTest`), Gradle `:javadoc`(`-Xdoclint:syntax,html,reference`) 태스크를 일괄 검증합니다.
