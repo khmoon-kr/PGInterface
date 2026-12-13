@@ -10,8 +10,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-import com.nebp.pginterface.v2.core.exception.PgApiException;
-import com.nebp.pginterface.v2.core.exception.PgTransportException;
+import com.nebp.pginterface.v2.core.exception.ExternalApiException;
+import com.nebp.pginterface.v2.core.exception.ExternalTransportException;
 import com.nebp.pginterface.v2.core.http.BasicAuth;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsRestClientConfig;
 import com.nebp.pginterface.v2.provider.tosspayments.dto.TossPaymentsBillingChargeRequest;
@@ -429,7 +429,7 @@ class TossPaymentsClientTest {
                 "ord"
         ))
                 .isInstanceOf(TossPaymentsApiException.class)
-                .isInstanceOf(PgApiException.class)
+                .isInstanceOf(ExternalApiException.class)
                 .satisfies(ex -> {
                     TossPaymentsApiException apiEx = (TossPaymentsApiException) ex;
                     assertThat(apiEx.getHttpStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
@@ -444,7 +444,7 @@ class TossPaymentsClientTest {
 
     /**
      * 빌링키 과금 요청 중 네트워크·타임아웃 등 전송 예외가 발생하면
-     * {@link TossPaymentsTransportException}({@link PgTransportException})으로 변환되고,
+     * {@link TossPaymentsTransportException}({@link ExternalTransportException})으로 변환되고,
      * 예외 메시지와 로그 모두 {@code /v1/billing/[MASKED]}로 마스킹되는지 검증합니다.
      *
      * @param output 테스트 실행 중 캡처된 로그 출력
@@ -462,7 +462,7 @@ class TossPaymentsClientTest {
                 "ORD-TO-1"
         ))
                 .isInstanceOf(TossPaymentsTransportException.class)
-                .isInstanceOf(PgTransportException.class)
+                .isInstanceOf(ExternalTransportException.class)
                 .satisfies(ex -> {
                     TossPaymentsTransportException transportEx = (TossPaymentsTransportException) ex;
                     assertThat(transportEx.getOperation()).isEqualTo("chargeBilling");
