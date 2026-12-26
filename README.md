@@ -39,7 +39,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 - `support`: `SensitiveDataMasker`, `PathSegmentValidator`
 
 ### 2. 공급사 계층 (`com.nebp.pginterface.v2.provider.<pg>`)
-- **`tosspayments`**: `TossPaymentsProperties`, `TossPaymentsRestClientConfig`, `TossPaymentsClient` (`confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`), 불변 `record` DTO, `TossPaymentsApiException` / `TossPaymentsTransportException` / `TossPaymentsErrorCode`
+- **`tosspayments`**: `TossPaymentsProperties`, `TossPaymentsRestClientConfig`, `TossPaymentsClient` (`confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`), `request`·`response`·`model` 불변 `record`, `TossPaymentsApiException` / `TossPaymentsTransportException` / `TossPaymentsErrorCode`
 
 ---
 

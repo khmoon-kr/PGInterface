@@ -1,6 +1,8 @@
-package com.nebp.pginterface.v2.provider.tosspayments.dto;
+package com.nebp.pginterface.v2.provider.tosspayments.response;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.nebp.pginterface.v2.provider.tosspayments.model.TossPaymentsCardInfo;
+import com.nebp.pginterface.v2.provider.tosspayments.model.TossPaymentsTransferInfo;
 import java.time.OffsetDateTime;
 
 /**
