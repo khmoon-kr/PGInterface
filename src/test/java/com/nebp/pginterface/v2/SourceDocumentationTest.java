@@ -3,6 +3,7 @@ package com.nebp.pginterface.v2;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.source.doctree.DocCommentTree;
+import com.sun.source.doctree.DocTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.MethodTree;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
+import javax.lang.model.element.Modifier;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
@@ -151,6 +153,65 @@ class SourceDocumentationTest {
     }
 
     /**
+     * {@code v2.provider..client.*Client} 클래스와 각 클래스에 선언된 모든 {@code public}
+     * API 메서드 Javadoc에 공식 API 문서({@code https://...})를 가리키는 {@code @see} 링크가
+     * 포함되어 있는지 검증합니다.
+     *
+     * @throws IOException 소스 파일 탐색 또는 파싱 중 I/O 오류가 발생한 경우
+     */
+    @Test
+    void providerClientsAndPublicMethodsMustDeclareOfficialApiSeeLinks() throws IOException {
+        List<Path> clientFiles = listRegularJavaFiles().stream()
+                .filter(path -> {
+                    String normalized = relativize(path).replace('\\', '/');
+                    return normalized.startsWith("provider/")
+                            && normalized.contains("/client/")
+                            && normalized.endsWith("Client.java");
+                })
+                .toList();
+        assertThat(clientFiles)
+                .as("검증 대상 프로바이더 *Client.java 파일이 최소 1개 이상 존재해야 합니다.")
+                .isNotEmpty();
+
+        ParsedSources parsed = parseSources(clientFiles);
+        List<String> missing = new ArrayList<>();
+
+        for (CompilationUnitTree cu : parsed.compilationUnits()) {
+            String relativePath = relativize(cu);
+            new TreePathScanner<Void, String>() {
+                @Override
+                public Void visitClass(ClassTree node, String enclosingClass) {
+                    if (node.getSimpleName() == null || node.getSimpleName().isEmpty()) {
+                        return null;
+                    }
+                    String simpleName = node.getSimpleName().toString();
+                    if (simpleName.endsWith("Client")
+                            && !hasOfficialApiSeeLink(parsed.docTrees().getDocCommentTree(getCurrentPath()))) {
+                        missing.add(relativePath + " -> type " + simpleName + " (@see https:// 링크 누락)");
+                    }
+                    return super.visitClass(node, simpleName);
+                }
+
+                @Override
+                public Void visitMethod(MethodTree node, String enclosingClass) {
+                    boolean isPublic = node.getModifiers().getFlags().contains(Modifier.PUBLIC);
+                    boolean isConstructor = "<init>".contentEquals(node.getName());
+                    if (isPublic && !isConstructor && enclosingClass.endsWith("Client")
+                            && !hasOfficialApiSeeLink(parsed.docTrees().getDocCommentTree(getCurrentPath()))) {
+                        missing.add(relativePath + " -> " + enclosingClass + "#" + node.getName()
+                                + " (@see https:// 링크 누락)");
+                    }
+                    return super.visitMethod(node, enclosingClass);
+                }
+            }.scan(cu, "");
+        }
+
+        assertThat(missing)
+                .as("모든 프로바이더 *Client 클래스 및 public API 메서드는 공식 문서 @see https:// 링크를 포함해야 합니다.")
+                .isEmpty();
+    }
+
+    /**
      * {@code package-info.java}를 제외한 모든 일반 Java 소스 파일 경로 목록을 정렬해 반환합니다.
      *
      * @return 검사 대상 Java 소스 경로 리스트
@@ -205,9 +266,20 @@ class SourceDocumentationTest {
      * @return {@code V2_SOURCE_ROOT} 기준 상대 경로 문자열
      */
     private static String relativize(CompilationUnitTree unit) {
+        Path source = Path.of(unit.getSourceFile().toUri());
+        return relativize(source);
+    }
+
+    /**
+     * 소스 파일 경로를 {@code V2_SOURCE_ROOT} 기준 상대 경로 문자열로 변환합니다.
+     *
+     * @param source 대상 소스 파일 경로
+     * @return {@code V2_SOURCE_ROOT} 기준 상대 경로 문자열
+     */
+    private static String relativize(Path source) {
         Path root = V2_SOURCE_ROOT.toAbsolutePath().normalize();
-        Path source = Path.of(unit.getSourceFile().toUri()).toAbsolutePath().normalize();
-        return root.relativize(source).toString();
+        Path normalized = source.toAbsolutePath().normalize();
+        return root.relativize(normalized).toString();
     }
 
     /**
@@ -224,6 +296,23 @@ class SourceDocumentationTest {
                 .map(Object::toString)
                 .reduce("", String::concat);
         return !fullBody.isBlank();
+    }
+
+    /**
+     * Javadoc 블록 태그 중 {@code https://} URL을 가리키는 {@code @see} 링크가
+     * 최소 하나 이상 존재하는지 확인합니다.
+     *
+     * @param docComment 검사할 {@link DocCommentTree}
+     * @return 공식 문서 {@code @see https://...} 링크가 있으면 {@code true}
+     */
+    private static boolean hasOfficialApiSeeLink(DocCommentTree docComment) {
+        if (docComment == null) {
+            return false;
+        }
+        return docComment.getBlockTags().stream()
+                .filter(tag -> tag.getKind() == DocTree.Kind.SEE)
+                .map(Object::toString)
+                .anyMatch(text -> text.contains("https://"));
     }
 
     /**
