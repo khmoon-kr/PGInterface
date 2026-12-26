@@ -65,14 +65,56 @@ class PgArchitectureTest {
                     );
 
     /**
-     * 공급사 DTO 패키지의 모든 최상위 타입이 Java {@code record}이며
-     * {@code @JsonIgnoreProperties(ignoreUnknown = true)}를 선언했는지 검증합니다.
+     * 공급사 {@code request}·{@code response}·{@code model} 패키지의 모든 최상위 타입이
+     * Java {@code record}이며 {@code @JsonIgnoreProperties(ignoreUnknown = true)}를 선언했는지 검증합니다.
      */
     @ArchTest
     static final ArchRule providerDtosMustBeRecordsWithIgnoreUnknown =
-            classes().that().resideInAPackage("..v2.provider..dto..")
+            classes().that().resideInAnyPackage(
+                            "..v2.provider..request..",
+                            "..v2.provider..response..",
+                            "..v2.provider..model.."
+                    )
                     .and(topLevelClasses())
                     .should(beRecordsWithIgnoreUnknownProperties());
+
+    /**
+     * 공급사 계층({@code v2.provider..})에서 단일 {@code dto} 패키지를 사용하지 않고
+     * {@code request}·{@code response}·{@code model} 역할별 패키지로 분리했는지 검증합니다.
+     */
+    @ArchTest
+    static final ArchRule providerPackagesMustNotUseFlatDtoPackage =
+            noClasses().that().resideInAPackage("..v2.provider..")
+                    .should().resideInAPackage("..dto..");
+
+    /**
+     * 공급사 {@code request} 패키지의 모든 최상위 타입 이름이 {@code Request}로 끝나는지 검증합니다.
+     */
+    @ArchTest
+    static final ArchRule providerRequestTypesMustEndWithRequest =
+            classes().that().resideInAPackage("..v2.provider..request..")
+                    .and(topLevelClasses())
+                    .should().haveSimpleNameEndingWith("Request");
+
+    /**
+     * 공급사 {@code response} 패키지의 모든 최상위 타입 이름이 {@code Response}로 끝나는지 검증합니다.
+     */
+    @ArchTest
+    static final ArchRule providerResponseTypesMustEndWithResponse =
+            classes().that().resideInAPackage("..v2.provider..response..")
+                    .and(topLevelClasses())
+                    .should().haveSimpleNameEndingWith("Response");
+
+    /**
+     * 공급사 {@code model} 패키지의 모든 최상위 타입이 최상위 {@code Request}/{@code Response}가
+     * 아닌 중첩·공통 하위 모델인지 검증합니다.
+     */
+    @ArchTest
+    static final ArchRule providerModelTypesMustNotEndWithRequestOrResponse =
+            classes().that().resideInAPackage("..v2.provider..model..")
+                    .and(topLevelClasses())
+                    .should().haveSimpleNameNotEndingWith("Request")
+                    .andShould().haveSimpleNameNotEndingWith("Response");
 
     /**
      * 모든 {@code @Configuration}, {@code @Service}, {@code @Component} 스테레오타입 클래스가

@@ -9,7 +9,7 @@
 
 ## 1. 표준 패키지 디렉터리 구조
 
-신규 PG 프로바이더는 `com.nebp.pginterface.v2.provider.<pg>` 아래에 4개 하위 패키지로 구성합니다.  
+신규 PG 프로바이더는 `com.nebp.pginterface.v2.provider.<pg>` 아래에 6개 하위 패키지(`client`, `config`, `request`, `response`, `model`, `exception`)로 구성합니다(`dto` 단일 패키지 사용 금지).  
 **모든 패키지 디렉터리**(상위 `provider.<pg>` 포함)에는 반드시 한글 Javadoc이 작성된 `package-info.java`를 두어야 합니다(`SourceDocumentationTest` 자동 검증).
 
 ```text
@@ -22,11 +22,16 @@ src/main/java/com/nebp/pginterface/v2/provider/mavewaypay/
  │    ├── package-info.java
  │    ├── MavewayPayProperties.java
  │    └── MavewayPayRestClientConfig.java
- ├── dto/
+ ├── request/
  │    ├── package-info.java
- │    ├── MavewayPayApproveRequest.java
+ │    └── MavewayPayApproveRequest.java
+ ├── response/
+ │    ├── package-info.java
  │    ├── MavewayPayApproveResponse.java
  │    └── MavewayPayErrorResponse.java
+ ├── model/
+ │    ├── package-info.java
+ │    └── MavewayPayCardInfo.java
  └── exception/
       ├── package-info.java
       ├── MavewayPayApiException.java
@@ -97,11 +102,12 @@ public class MavewayPayRestClientConfig {
 }
 ```
 
-### 3.3 불변 `record` DTO (`dto` 패키지)
-- 모든 최상위 DTO는 Java `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`로 선언합니다 (`PgArchitectureTest` 자동 검증).
+### 3.3 불변 `record` 모델 (`request` / `response` / `model` 패키지)
+- 최상위 요청은 `request`(`*Request`), 최상위 응답·오류 본문은 `response`(`*Response`), 중첩·공통 하위 객체는 `model`(`*Info`, `*Detail`) 패키지에 분리해 배치합니다(`dto` 단일 패키지 금지).
+- 세 패키지의 모든 최상위 타입은 Java `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`로 선언합니다 (`PgArchitectureTest` 자동 검증).
 - 생략 가능한 선택 요청 필드에는 `@JsonInclude(JsonInclude.Include.NON_NULL)`을 적용합니다.
 - 응답의 `List` 필드는 Compact Constructor에서 null-safe `List.copyOf(...)`로 방어적 복사합니다.
-- 비밀값(`authKey`, `billingKey`, `accessToken` 등)을 가진 DTO는 반드시 `toString()`을 오버라이드해 `[MASKED]`로 출력합니다.
+- 비밀값(`authKey`, `billingKey`, `accessToken` 등)을 가진 레코드는 반드시 `toString()`을 오버라이드해 `[MASKED]`로 출력합니다.
 
 ```java
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -222,12 +228,12 @@ public class MavewayPayClient {
 
 ### 4.1 10대 필수 점검 항목
 
-1. **패키지 구조 및 `package-info.java` 완비**: `v2.provider.<pg>` 및 하위 `config`, `client`, `dto`, `exception` 모든 패키지 디렉터리에 역할·아키텍처 경계를 설명하는 한글 `package-info.java`가 존재하며 빈 디렉터리가 없는가? (`SourceDocumentationTest` 자동 검증)
+1. **패키지 구조 및 `package-info.java` 완비**: `v2.provider.<pg>` 및 하위 `config`, `client`, `request`, `response`, `model`, `exception` 모든 패키지 디렉터리에 역할·아키텍처 경계를 설명하는 한글 `package-info.java`가 존재하며 빈 디렉터리나 `dto` 단일 패키지가 없는가? (`SourceDocumentationTest`, `PgArchitectureTest` 자동 검증)
 2. **정식 PG사 접두사 통일 & `PgArchitectureTest` 규칙 등록**: 모든 최상위 타입이 결제수단·약칭과 혼동되지 않는 정식 PG사명(`<Pg>*`)으로 시작하고 `V2`가 없으며, `PgArchitectureTest`에 신규 프로바이더 접두사 검증 `@ArchTest`가 추가되었는가?
 3. **프로퍼티 기본값 무설정 기동 & 격리 `RestClient` 구성**: `<Pg>Properties`가 `nebp.pg.v2.<pg>` prefix와 `@DefaultValue`(양수 타임아웃, `http`/`https` URL 검증, 스토어 인증 키 미포함)를 제공해 YAML 설정 없이도 기동되며, `<Pg>RestClientConfig`가 전역 `RestClientCustomizer` 등록 없이 `RestClientFactory.createJsonClient(...)`와 기본 Bean 이름(`<pg>RestClient`)으로 격리 구성되었는가?
 4. **순수 1:1 엔드포인트 매핑 & 비즈니스 로직 완전 배제**: `<Pg>Client`가 원장 대조·결제수단 DB 저장·빌링키 암복호화·복합 조율·재시도 판단 없이 공식 REST 엔드포인트와 1:1 매핑되고, `(Auth auth, [pathVars...], [RequestDto], [idempotencyKey]) -> ResponseDto` 시그니처 순서 및 호출 전 Fail-Fast 검증(`RestClientFactory.withBasicAuth`/`withBearerAuth`, `PathSegmentValidator.requireSafe`, `Objects.requireNonNull`)을 지키는가?
 5. **멱등성 헤더 조건부 전송**: 상태 변경 API(`approve`/`confirm`/`chargeBilling`/`cancel` 등)가 PG 스펙의 멱등성 헤더를 지원할 때 비어 있지 않은 `idempotencyKey`에 한해 PG 규격 멱등 헤더를 전송하는가?
-6. **DTO 네이밍 대칭 & 역직렬화 안전성**: 요청·응답 DTO가 `Outbound`/`Payload` 없이 `<Pg><Action>Request` / `<Pg><Action>Response`(오류 `<Pg>ErrorResponse`, 하위 객체 `<Pg><Name>Info`/`Detail`, 단방향 웹훅만 `*WebhookPayload`)로 명명되었고, 불변 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)` + 선택 요청 필드 `@JsonInclude(JsonInclude.Include.NON_NULL)` + 응답 컬렉션 `List.copyOf(...)` 방어적 복사가 적용되었는가?
+6. **요청·응답·모델 패키지 분리, 네이밍 대칭 & 역직렬화 안전성**: `request`(`<Pg><Action>Request`), `response`(`<Pg><Action>Response`, `<Pg>ErrorResponse`), `model`(중첩·공통 하위 객체 `<Pg><Name>Info`/`Detail`) 패키지로 분리되어(`Outbound`/`Payload` 미사용, 단방향 웹훅만 `*WebhookPayload`), 불변 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)` + 선택 요청 필드 `@JsonInclude(JsonInclude.Include.NON_NULL)` + 응답 컬렉션 `List.copyOf(...)` 방어적 복사가 적용되었는가?
 7. **공통 예외 계층 상속 및 원인 예외(`cause`) 민감정보 차단**: `<Pg>ApiException`(`ExternalApiException` 상속, `matches(...)` 헬퍼 제공)과 `<Pg>TransportException`(`ExternalTransportException` 상속, `executeRequest` 변환 및 `cause.getMessage()` 민감정보 포함 시 `cause = null` 제거)이 구현되었는가?
 8. **신규 PG 민감정보 Zero-Leak 4대 경로 점검**: 새 PG 고유의 인증 헤더, 민감 URI 패턴(`RestClientOptions.uriMasker` 또는 `SensitiveDataMasker`), 민감 JSON 비밀 필드·자유 텍스트(`SensitiveDataMasker`), 민감 필드를 보유한 요청/응답 `record`의 `toString()` `[MASKED]` 오버라이드가 모두 적용되었는가?
 9. **공식 API 레퍼런스 `@see` Javadoc & SRP·복잡도 한도 준수**: 모든 클래스·레코드·열거형·메서드·생성자의 한글 Javadoc과 공식 문서 `@see <a href="...">`(비ASCII 앵커 RFC 3986 퍼센트 인코딩)가 작성되었고, 파일 ≤ **320줄**, 클래스당 메서드·생성자 ≤ **12개**, 메서드 본문 ≤ **45줄**, McCabe 순환 복잡도 ≤ **10** 한도를 지키는가(엔드포인트 다수 시 역할별 `*Client` 분리)?
@@ -240,12 +246,12 @@ public class MavewayPayClient {
 ````markdown
 ## 신규 PG 프로바이더 추가 병합 체크리스트 (`v2.provider.<pg>`)
 
-- [ ] **1. 패키지 · `package-info.java`**: `v2.provider.<pg>` 및 `config`, `client`, `dto`, `exception` 하위 패키지 전체에 한글 `package-info.java` 작성 및 빈 디렉터리 없음
+- [ ] **1. 패키지 · `package-info.java`**: `v2.provider.<pg>` 및 `config`, `client`, `request`, `response`, `model`, `exception` 하위 패키지 전체에 한글 `package-info.java` 작성 및 빈 디렉터리·`dto` 단일 패키지 없음
 - [ ] **2. 정식 PG사 접두사 · `PgArchitectureTest`**: 모든 최상위 타입 `<Pg>*` 접두사 통일(`V2` 미포함) 및 `PgArchitectureTest`에 신규 `@ArchTest` 접두사 규칙 등록
 - [ ] **3. 프로퍼티 · 격리 `RestClient`**: `<Pg>Properties` (`nebp.pg.v2.<pg>`, `@DefaultValue` 무설정 기동, 시크릿 키 미포함) 및 `<Pg>RestClientConfig` (`RestClientFactory.createJsonClient`, 기본 Bean 이름 `<pg>RestClient`) 구성
 - [ ] **4. 순수 1:1 Client · Fail-Fast**: 비즈니스 로직 배제, `(Auth, [pathVars], [RequestDto], [idempotencyKey])` 시그니처 순서, `RestClientFactory.withBasicAuth`/`withBearerAuth` + `PathSegmentValidator.requireSafe` + `Objects.requireNonNull` 검증
 - [ ] **5. 멱등성 헤더**: 상태 변경 API에서 비어 있지 않은 `idempotencyKey` 전달 시 PG 규격 멱등 헤더 전송
-- [ ] **6. DTO 네이밍 · 불변 `record`**: `<Pg><Action>Request` / `<Pg><Action>Response` (`Outbound`/`Payload` 미사용), `@JsonIgnoreProperties(ignoreUnknown = true)`, 선택 요청 필드 `@JsonInclude(NON_NULL)`, 응답 리스트 `List.copyOf`
+- [ ] **6. 요청·응답·모델 분리 · 불변 `record`**: `request`(`*Request`) / `response`(`*Response`) / `model`(`*Info`, `*Detail`) 분리(`Outbound`/`Payload` 미사용), `@JsonIgnoreProperties(ignoreUnknown = true)`, 선택 요청 필드 `@JsonInclude(NON_NULL)`, 응답 리스트 `List.copyOf`
 - [ ] **7. 공통 예외 · `cause` 차단**: `<Pg>ApiException` (`ExternalApiException` 상속) 및 `<Pg>TransportException` (`ExternalTransportException` 상속, 민감 `cause` 제거) 구현
 - [ ] **8. Zero-Leak 4대 마스킹**: 인증 헤더, 민감 URI(`RestClientOptions.uriMasker`/`SensitiveDataMasker`), 민감 JSON/자유 텍스트, 민감 `record`의 `toString()` `[MASKED]` 오버라이드 완료
 - [ ] **9. `@see` Javadoc · 복잡도 한도**: 한글 Javadoc + 공식 API `@see` 링크(RFC 3986 퍼센트 인코딩) 작성 및 `CodeComplexityTest` 한도(파일 ≤320줄, 메서드 ≤12개/45줄, CC ≤10) 준수

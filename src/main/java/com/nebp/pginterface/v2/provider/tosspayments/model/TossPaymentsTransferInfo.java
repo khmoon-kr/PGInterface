@@ -1,4 +1,4 @@
-package com.nebp.pginterface.v2.provider.tosspayments.dto;
+package com.nebp.pginterface.v2.provider.tosspayments.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
