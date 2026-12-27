@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PGInterface E2E API Playground — 다중 PG 연동 테스트베드</title>
+  <meta name="description" content="TossPayments, Worldpay Access, Worldpay WPG, Checkout.com, Omise, Stripe 6개 PG · 62개 API를 JSON 에디터로 조립하고 실제 PGInterface Java SDK로 End-to-End 실행·검증하는 테스트 워크벤치입니다." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <h1 class="brand-title" id="app-main-heading">PGInterface E2E API Playground</h1>
+      <span class="brand-subtitle" id="catalog-stats-label">Java 17 · Spring RestClient SDK · 6 PGs · 12 Clients · 62 APIs</span>
+    </div>
+    <div class="mode-switch-group">
+      <span class="mode-label">호출 대상 모드</span>
+      <div class="segmented-control" role="tablist" aria-label="호출 대상 모드 선택">
+        <button type="button" class="segment-btn active" id="mode-mock-btn" data-mode="MOCK">
+          내장 Mock PG (즉시 E2E 검증)
+        </button>
+        <button type="button" class="segment-btn" id="mode-live-btn" data-mode="LIVE">
+          실제 외부 PG 호출 (Sandbox / Live)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="pg-nav" id="pg-provider-tabs" aria-label="PG 프로바이더 페이지 선택"></nav>
+
+  <section class="pg-summary-bar" id="pg-summary-bar" aria-label="선택된 PG 요약 정보">
+    <div class="pg-summary-left">
+      <span class="pg-version-chip" id="pg-version-chip">-</span>
+      <span class="pg-summary-text" id="pg-summary-text">카탈로그를 불러오는 중입니다...</span>
+    </div>
+    <a class="external-doc-link" id="pg-portal-doc-link" href="#" target="_blank" rel="noopener noreferrer">
+      공식 레퍼런스 포털 열기 ↗
+    </a>
+  </section>
+
+  <main class="workbench">
+    <!-- Left Pane: Selected PG API List -->
+    <aside class="api-sidebar" aria-label="PG API 목록">
+      <div class="sidebar-search-box">
+        <input
+          type="search"
+          id="api-filter-input"
+          class="search-input"
+          placeholder="API 이름, 메서드, 경로 검색..."
+          aria-label="API 검색"
+        />
+      </div>
+      <div class="api-list-scroll" id="api-list-container"></div>
+    </aside>
+
+    <!-- Center Pane: API Spec, Doc Links, Auth/Params & JSON Editor -->
+    <section class="request-pane" aria-label="API 요청 조립 및 JSON 에디터">
+      <div class="panel-card" id="api-spec-card">
+        <div class="api-header-top">
+          <span class="method-badge method-POST" id="selected-method-badge">POST</span>
+          <code class="endpoint-code" id="selected-endpoint-path">/v1/payments/confirm</code>
+        </div>
+        <h2 class="api-main-title" id="selected-api-title">API를 선택하세요</h2>
+        <p class="api-desc" id="selected-api-desc"></p>
+        <div class="java-sig-row" id="selected-java-signature"></div>
+        <div class="doc-links-row" id="selected-doc-links"></div>
+      </div>
+
+      <div class="panel-card" id="auth-and-params-card">
+        <h3 class="section-heading">
+          <span>동적 인증(HttpAuth) · 실행 옵션 · 경로 파라미터</span>
+          <button type="button" class="mini-btn" id="toggle-secret-visibility-btn">인증키 표시</button>
+        </h3>
+        <div class="fields-grid" id="auth-fields-container"></div>
+        <div class="fields-grid" id="param-fields-container" style="margin-top: 10px;"></div>
+      </div>
+
+      <div class="editor-card" id="json-editor-card">
+        <div class="preset-bar" id="preset-bar"></div>
+        <div class="editor-toolbar">
+          <div class="editor-dto-info">
+            <span class="dto-badge" id="request-dto-badge">Request DTO</span>
+            <span class="json-validity valid" id="json-validity-badge">유효한 JSON</span>
+          </div>
+          <div class="editor-actions">
+            <button type="button" class="code-tool-btn" id="format-json-btn">JSON 정렬</button>
+            <button type="button" class="code-tool-btn" id="reset-json-btn">샘플 복원</button>
+            <button type="button" class="code-tool-btn" id="copy-request-json-btn">복사</button>
+          </div>
+        </div>
+        <div class="editor-body-wrap" id="editor-body-wrap">
+          <div class="line-numbers" id="editor-line-numbers">1</div>
+          <textarea
+            id="request-json-editor"
+            class="json-textarea"
+            spellcheck="false"
+            aria-label="요청 페이로드 JSON 에디터"
+          ></textarea>
+        </div>
+        <div class="bodyless-notice hidden" id="bodyless-notice">
+          이 API는 요청 본문(Body) 없이 경로 파라미터·인증 헤더만으로 호출되는 엔드포인트입니다.
+        </div>
+      </div>
+
+      <div class="execute-bar">
+        <span class="shortcut-hint">단축키: <code>Ctrl/Cmd + Enter</code> 즉시 요청 실행 · <code>Tab</code> 2칸 들여쓰기</span>
+        <button type="button" class="execute-btn" id="send-request-btn">
+          <span id="send-request-btn-label">API 요청 실행 (Send Request)</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Right Pane: Live Response DTO, Zero-Leak Logs & Wire Payload -->
+    <section class="response-pane" aria-label="API 응답 및 SDK 마스킹 로그">
+      <div class="panel-card response-status-card">
+        <div class="status-left">
+          <span class="status-pill status-IDLE" id="response-status-pill">대기 중 (Ready)</span>
+          <span class="metric-chip" id="response-java-type-chip">Response DTO</span>
+          <span class="metric-chip" id="response-latency-chip">0 ms</span>
+        </div>
+        <button type="button" class="mini-btn" id="copy-response-btn">응답 복사</button>
+      </div>
+
+      <div class="inspector-card">
+        <div class="inspector-tabs" role="tablist">
+          <div class="tab-btn-group">
+            <button type="button" class="inspector-tab-btn active" id="tab-btn-response" data-tab="response">
+              응답 DTO (Response JSON)
+            </button>
+            <button type="button" class="inspector-tab-btn" id="tab-btn-logs" data-tab="logs">
+              SDK 마스킹 로그 (Zero-Leak)
+            </button>
+            <button type="button" class="inspector-tab-btn" id="tab-btn-wire" data-tab="wire">
+              전송 와이어 (XML / Form / JSON)
+            </button>
+            <button type="button" class="inspector-tab-btn" id="tab-btn-history" data-tab="history">
+              호출 이력 (<span id="history-count-badge">0</span>)
+            </button>
+          </div>
+        </div>
+
+        <div class="inspector-content" id="inspector-panel-response">
+          <pre class="code-pre" id="response-json-viewer">// 좌측에서 PG와 API를 선택한 뒤 [API 요청 실행] 버튼을 누르면
+// 실제 com.nebp.pginterface.v2 클라이언트를 통과한 응답 DTO JSON이 이곳에 출력됩니다.</pre>
+        </div>
+
+        <div class="inspector-content hidden" id="inspector-panel-logs">
+          <pre class="code-pre" id="sdk-logs-viewer">// RestClientLoggingInterceptor가 기록한 마스킹 HTTP 요청·응답 로그가 이곳에 표시됩니다.</pre>
+        </div>
+
+        <div class="inspector-content hidden" id="inspector-panel-wire">
+          <pre class="code-pre" id="wire-payload-viewer">// 내장 Mock PG 모드에서 실행 시, SDK가 실제로 직렬화해 전송한 HTTP 헤더 및 원시 바디(JSON / WPG XML / Stripe 브래킷 Form-UrlEncoded)를 확인할 수 있습니다.</pre>
+        </div>
+
+        <div class="inspector-content hidden" id="inspector-panel-history">
+          <div id="history-list-container">아직 실행된 요청 이력이 없습니다.</div>
+        </div>
+
+        <div class="tostring-box" id="dto-tostring-box">
+          <span class="tostring-title">Java Record toString() Zero-Leak 출력 검증</span>
+          <span id="dto-tostring-value">-</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

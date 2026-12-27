@@ -104,4 +104,18 @@ try {
 ./gradlew clean build
 ```
 
-컴파일, 단위·슬라이스 테스트, 아키텍처 규칙(`PgArchitectureTest`), Javadoc 누락 검사(`SourceDocumentationTest`), 복잡도·SRP 검사(`CodeComplexityTest`), Gradle `:javadoc`(`-Xdoclint:syntax,html,reference`) 태스크를 일괄 검증합니다.
+컴파일, 단위·슬라이스 테스트, 아키텍처 규칙(`PgArchitectureTest`), Javadoc 누락 검사(`SourceDocumentationTest`), 복잡도·SRP 검사(`CodeComplexityTest`), Gradle `:javadoc`(`-Xdoclint:syntax,html,reference`) 태스크 및 플레이그라운드 E2E 통합 테스트(`:playground:test`)를 일괄 검증합니다.
+
+---
+
+## E2E API 플레이그라운드 웹 테스트베드 (`playground` 서브모듈)
+
+루트 `pg-interface` 순수 SDK(`src/main` 무침투 유지)를 의존하는 별도 Spring Boot 서브프로젝트(`playground/`)를 통해 **6개 PG · 12개 Client · 62개 전체 API**를 웹 화면에서 End-to-End로 테스트할 수 있습니다.
+
+- **PG별 페이지 전환 & API 목록 탐색**: `TossPayments`, `Worldpay Access`, `Worldpay WPG`, `Checkout.com`, `Omise`, `Stripe` 탭별 전체 엔드포인트 및 공식 API 레퍼런스 문서 바로가기 제공
+- **JSON 에디터 & 시나리오 프리셋**: 줄 번호·실시간 JSON 문법 검사·자동 정렬이 포함된 에디터에서 요청 DTO를 편집해 즉시 호출
+- **내장 Mock PG 시뮬레이터 & 실제 외부 PG 호출 겸용**: 별도 키 없이도 내장 루프백 Mock PG를 통해 JSON / WPG XML / Stripe 브래킷 Form-UrlEncoded 직렬화·응답 DTO·`RestClientLoggingInterceptor` 마스킹 로그·`4xx`/`5xx` 예외 변환을 즉시 검증하거나, Sandbox/Live 인증키로 실제 PG 서버를 호출 가능
+
+```bash
+./gradlew :playground:bootRun
+```
