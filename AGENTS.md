@@ -83,8 +83,8 @@
 
 - **4대 누출 경로 완전 차단**:
   1. HTTP 헤더: `Authorization` 헤더는 `Basic [MASKED]`, `Bearer [MASKED]` 등 인증 스킴만 남기고 마스킹하며, `Cookie`, `Set-Cookie`, `X-Api-Key` 및 공급사 추가 민감 헤더는 값 전체를 `[MASKED]`로 로깅한다.
-  2. URI 경로: 코어 `SensitiveDataMasker`는 특정 PG의 URI 패턴을 내장하지 않으며, 각 공급사는 `<Pg>Masking.MASKER`(`withUriPattern(...)`, 예: 토스페이먼츠 `/v1/billing/{billingKey}` → `/v1/billing/[MASKED]`, 발급 경로 제외)를 로깅 인터셉터·오류 파서·전송 예외에 일관 주입한다.
-  3. JSON·XML 본문 및 자유 텍스트: `SensitiveDataMasker`의 민감 필드·태그(`billingKey`, `secretKey`, `clientKey`, `authKey`, `accessToken`, `cardNumber`, `cvc`, `cvv`, `cardPassword`, `accountNumber`, `payment_session_secret`, `payment_session_token` 등)는 로그 및 `maskFreeText(...)`에서 반드시 치환하며, 원인 예외 트리(`cause`·`suppressed`) 역시 `sanitizeCause(...)`로 재귀 검사해 민감 텍스트가 포함된 경우 첨부하지 않는다.
+  2. URI 경로·쿼리: 코어 `SensitiveDataMasker`는 특정 PG의 URI 패턴을 내장하지 않으며, 각 공급사는 `<Pg>Masking.MASKER`(`withUriPattern(...)`, 예: 토스페이먼츠 `/v1/billing/{billingKey}` → `/v1/billing/[MASKED]`, 발급 경로 제외)를 로깅 인터셉터·오류 파서·전송 예외에 일관 주입한다. `client_secret` 등 민감 쿼리 파라미터는 기본 마스킹된다.
+  3. JSON·XML·Form-UrlEncoded 본문 및 자유 텍스트: `SensitiveDataMasker`의 민감 필드·태그·브래킷 파라미터(`billingKey`, `secretKey`, `clientKey`, `authKey`, `accessToken`, `cardNumber`, `cvc`, `cvv`, `cardPassword`, `accountNumber`, `account_number`, `client_secret`, `payment_session_secret`, `payment_session_token` 등)는 로그 및 `maskFreeText(...)`에서 반드시 치환하며, 원인 예외 트리(`cause`·`suppressed`) 역시 `sanitizeCause(...)`로 재귀 검사해 민감 텍스트가 포함된 경우 첨부하지 않는다.
   4. `toString()` 차단: `username`, `password`, `token`, `headerValue`, `billingKey`, `authKey` 등 민감 인증정보를 보유한 모든 `record`(`BasicAuth`, `BearerAuth`, `HeaderAuth`, `TossPaymentsBillingIssueRequest`, `TossPaymentsBillingIssueResponse`)는 `toString()`을 오버라이드해 `[MASKED]`로 출력한다.
 
 ---

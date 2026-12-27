@@ -79,7 +79,7 @@ public record MavewayPayProperties(
 
 ### 3.2 격리 `RestClient` 설정 (`MavewayPayRestClientConfig`)
 - 코어 `RestClientFactory.createClient(options, customizers)`(JSON 전용 시 `createJsonClient`도 동일)에 위임하며, 메서드 이름이 곧 기본 Bean 이름(`mavewayPayRestClient`)이 됩니다.
-- PG 고유 민감 URI 패턴·헤더·필드는 `<Pg>Masking.MASKER`로 정의해 `RestClientOptions.of(..., masker)` 또는 `RestClientOptions.xml(..., masker)`에 전달하고, API 버전 헤더가 필요하면 `.withDefaultHeaders(Map.of(...))`를 체이닝합니다.
+- PG 고유 민감 URI 패턴·헤더·필드는 `<Pg>Masking.MASKER`로 정의해 `RestClientOptions.of(..., masker)`, `RestClientOptions.xml(..., masker)` 또는 `RestClientOptions.formUrlEncoded(..., masker)`에 전달하고, API 버전 헤더가 필요하면 `.withDefaultHeaders(Map.of(...))`를 체이닝합니다.
 
 ```java
 @Configuration

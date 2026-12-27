@@ -10,7 +10,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
 /**
- * 격리 구성된 다중 프로토콜(JSON·XML) {@link RestClient}를 생성하고, 기반 클라이언트의
+ * 격리 구성된 다중 프로토콜(JSON·XML·Form-UrlEncoded) {@link RestClient}를 생성하고, 기반 클라이언트의
  * 커넥션 풀과 인터셉터를 재사용해 요청 단위로 동적 {@link HttpAuth} 및 Base URL 오버라이드를
  * 적용한 {@link RestClient} 뷰를 파생시키는 범용 HTTP 클라이언트 팩토리 클래스입니다.
  *

@@ -165,7 +165,7 @@ try {
 
 ### 5.1 [`RestClientFactory`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientFactory.java), [`RestClientOptions`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientOptions.java) & [`RestClientSupport`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientSupport.java)
 - **기반 클라이언트 생성 (`createClient` / `createJsonClient`)**:
-  - `JdkClientHttpRequestFactory`(Java `HttpClient` 기반 `connectTimeout` + `readTimeout`)를 구성하고, `@RestClientTest`용 `RestClientCustomizer`를 먼저 적용한 뒤 `.baseUrl(...)`, 미디어 타입(`application/json`, `RestClientOptions.xml(...)` 등), 공통 기본 헤더(`withDefaultHeaders`, 예: `WP-Api-Version`, `Omise-Version`), [`RestClientLoggingInterceptor`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientLoggingInterceptor.java)(INFO 레벨 가드·로그 본문 `16_384`자 상한 절단)를 설정합니다.
+  - `JdkClientHttpRequestFactory`(Java `HttpClient` 기반 `connectTimeout` + `readTimeout`)를 구성하고, `@RestClientTest`용 `RestClientCustomizer`를 먼저 적용한 뒤 `.baseUrl(...)`, 미디어 타입(`application/json`, `RestClientOptions.xml(...)`, `RestClientOptions.formUrlEncoded(...)` 등), 공통 기본 헤더(`withDefaultHeaders`, 예: `WP-Api-Version`, `Omise-Version`, `Stripe-Version`), [`RestClientLoggingInterceptor`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientLoggingInterceptor.java)(INFO 레벨 가드·로그 본문 `16_384`자 상한 절단)를 설정합니다.
 - **동적 인증·Base URL 클라이언트 파생 (`withAuth` / `withBasicAuth` / `withBearerAuth`)**:
   - 기반 `RestClient`의 `.mutate().defaultHeaders(auth::apply).build()`를 사용하므로 매 요청마다 새 TCP 커넥션 풀이나 로깅 인터셉터를 만들지 않고 하부 리소스를 안전하게 공유하며, `withAuth(baseClient, auth, baseUrlOverride)`로 가맹점별 서브도메인 Base URL을 요청 단위로 오버라이드할 수 있습니다.
 - **공통 호출·오류 헬퍼 (`RestClientSupport`)**:
@@ -181,8 +181,8 @@ try {
 코어는 특정 PG의 URI 패턴을 내장하지 않으며, 공급사가 `SensitiveDataMasker.standard()`에 `withUriPattern(...)`, `withSensitiveHeaders(...)`, `withSensitiveFields(...)`를 추가해 로깅 인터셉터·오류 파서·전송 예외에 일관 주입합니다.
 
 1. **HTTP 헤더**: `Authorization` 헤더는 인증 스킴만 보존하고 값을 가리며(`Basic [MASKED]`, `Bearer [MASKED]`, 그 외 `[MASKED]`), `Cookie`, `Set-Cookie`, `X-Api-Key` 및 추가 등록 민감 헤더는 값 전체를 `[MASKED]`로 치환합니다.
-2. **URI 경로**: 공급사가 등록한 정규식 규칙(예: 토스페이먼츠 `TossPaymentsMasking.MASKER`의 `/v1/billing/{billingKey}` → `/v1/billing/[MASKED]`)이 요청/응답·전송 오류 로그와 `ExternalTransportException` 메시지에 동일하게 적용됩니다.
-3. **JSON·XML 본문**: `billingKey`, `secretKey`, `clientKey`, `authKey`, `accessToken`, `refreshToken`, `cardNumber`, `cvc`, `cvv`, `securityCode`, `cardPassword`, `accountNumber`, `payment_session_secret`, `payment_session_token` 등 JSON 필드와 XML 태그 값을 `[MASKED]`로 치환합니다.
+2. **URI 경로·쿼리**: 공급사가 등록한 정규식 규칙(예: 토스페이먼츠 `TossPaymentsMasking.MASKER`의 `/v1/billing/{billingKey}` → `/v1/billing/[MASKED]`) 및 민감 쿼리 파라미터(`?client_secret=...` 등)가 요청/응답·전송 오류 로그와 `ExternalTransportException` 메시지에 동일하게 적용됩니다.
+3. **JSON·XML·Form-UrlEncoded 본문**: `billingKey`, `secretKey`, `clientKey`, `authKey`, `accessToken`, `refreshToken`, `cardNumber`, `cvc`, `cvv`, `securityCode`, `cardPassword`, `accountNumber`, `account_number`, `client_secret`, `clientSecret`, `payment_session_secret`, `payment_session_token` 등 JSON 필드, XML 태그 및 Form-UrlEncoded 브래킷 파라미터(원문 `[...]` 및 URL 인코딩 `%5B...%5D`, `card[number]` 포함) 값을 `[MASKED]`로 치환합니다.
 4. **자유 텍스트 및 원인 예외 트리(`cause`·`suppressed`)**: `ExternalTransportException` 생성자에서 지정된 마스커로 `maskFreeText(...)`를 적용하며, `sanitizeCause(...)`가 `cause`와 `suppressed` 예외 트리 전체를 재귀 검사해 한 곳이라도 민감 패턴이 포함되어 있으면 원인 예외를 제거(`null`)해 스택트레이스 유출을 차단합니다.
 
 ---

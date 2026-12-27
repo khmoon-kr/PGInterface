@@ -16,7 +16,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 - **HTTP 클라이언트 단일화**: **Spring `RestClient` 전용**(`RestTemplate`, `WebClient`, `FeignClient` 미사용)
 - **순수 라이브러리 패키징**: `bootJar` 비활성화, `AutoConfiguration` 및 `src/main/resources/application.yml` 미포함
 - **호스트 앱 비침투 격리**: 전역 `RestClientCustomizer`를 등록하지 않고 PG별 격리된 `RestClient`를 구성하며, 멀티 스토어 인증 키(`BasicAuth`, `BearerAuth`, `HeaderAuth`)와 선택적 Base URL 오버라이드를 요청 단위로 동적 주입
-- **Zero-Leak 마스킹**: 인증·민감 헤더(`Basic [MASKED]`, `Bearer [MASKED]`, `Cookie`/`X-Api-Key` 등), 공급사별 민감 URI 패턴, JSON·XML 민감 필드, DTO `toString()`, 전송 예외 및 원인 예외 트리(`cause`·`suppressed`) 마스킹 보장
+- **Zero-Leak 마스킹**: 인증·민감 헤더(`Basic [MASKED]`, `Bearer [MASKED]`, `Cookie`/`X-Api-Key` 등), 공급사별 민감 URI 패턴·쿼리 파라미터, JSON·XML·Form-UrlEncoded 민감 필드(`client_secret`, 브래킷 카드 정보 등), DTO `toString()`, 전송 예외 및 원인 예외 트리(`cause`·`suppressed`) 마스킹 보장
 
 ---
 
@@ -36,7 +36,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 ### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG·도메인 독립 인프라
 - `http`: `RestClientFactory`, `RestClientOptions`, `RestClientSupport`, `RestClientLoggingInterceptor`, `HttpAuth`(`BasicAuth`, `BearerAuth`, `HeaderAuth`)
 - `exception`: `ExternalApiException`(HTTP `4xx`/`5xx`), `ExternalTransportException`(타임아웃·네트워크 장애 마스킹 및 원인 트리 정화)
-- `support`: `SensitiveDataMasker`(불변 정책 기반 JSON·XML·헤더·URI·원인 트리 마스킹), `PathSegmentValidator`
+- `support`: `SensitiveDataMasker`(불변 정책 기반 JSON·XML·Form-UrlEncoded·헤더·URI/쿼리·원인 트리 마스킹), `PathSegmentValidator`
 
 ### 2. 공급사 계층 (`com.nebp.pginterface.v2.provider.<pg>`)
 - **`tosspayments`**: `TossPaymentsMasking`, `TossPaymentsProperties`, `TossPaymentsRestClientConfig`, `TossPaymentsClient` (`confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`), `request`·`response`·`model` 불변 `record`, `TossPaymentsApiException` / `TossPaymentsTransportException` / `TossPaymentsErrorCode`

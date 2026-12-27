@@ -18,8 +18,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.util.StringUtils;
 
 /**
- * HTTP 헤더, URI 경로, JSON·XML 본문, 자유 텍스트 및 예외 원인 체인에서 민감정보가
- * 평문으로 노출되지 않도록 마스킹하는 불변 정책 기반 보안 유틸리티 클래스입니다.
+ * HTTP 헤더, URI 경로·쿼리, JSON·XML·Form-UrlEncoded 본문, 자유 텍스트 및 예외 원인 체인에서
+ * 민감정보가 평문으로 노출되지 않도록 마스킹하는 불변 정책 기반 보안 유틸리티 클래스입니다.
  *
  * <p>코어 계층은 특정 PG 공급사의 URI 패턴을 내장하지 않으며, 공급사 모듈은
  * {@link #standard()}에서 {@link #withUriPattern(Pattern, String)},
@@ -49,6 +49,9 @@ public final class SensitiveDataMasker {
             "securityCode",
             "cardPassword",
             "accountNumber",
+            "account_number",
+            "client_secret",
+            "clientSecret",
             "payment_session_secret",
             "payment_session_token"
     );
@@ -60,13 +63,14 @@ public final class SensitiveDataMasker {
     private final Set<String> sensitiveFields;
     private final Pattern jsonFieldPattern;
     private final Pattern xmlTagPattern;
+    private final Pattern formFieldPattern;
 
     /**
-     * URI 치환 규칙 목록과 민감 헤더·필드 집합으로 불변 마스커를 생성하고 JSON·XML 정규식을 컴파일합니다.
+     * URI 치환 규칙 목록과 민감 헤더·필드 집합으로 불변 마스커를 생성하고 JSON·XML·Form 정규식을 컴파일합니다.
      *
      * @param uriRules 적용할 URI·자유 텍스트 치환 규칙 목록
      * @param sensitiveHeaders 소문자로 정규화된 민감 HTTP 헤더명 집합
-     * @param sensitiveFields 마스킹 대상 JSON 필드·XML 태그명 집합
+     * @param sensitiveFields 마스킹 대상 JSON 필드·XML 태그·Form/쿼리 파라미터명 집합
      */
     private SensitiveDataMasker(
             List<UriMaskRule> uriRules,
@@ -88,10 +92,15 @@ public final class SensitiveDataMasker {
                 "<((?:[A-Za-z0-9_.-]+:)?(?:" + fieldGroup + "))((?:\\s[^>]*)?)>[^<]*</\\1>",
                 Pattern.CASE_INSENSITIVE
         );
+        this.formFieldPattern = Pattern.compile(
+                "(^|[?&])([A-Za-z0-9_.-]+(?:(?:\\[|%5B)[A-Za-z0-9_.-]+(?:\\]|%5D))*(?:\\[|%5B)(?:"
+                        + fieldGroup + "|number)(?:\\]|%5D)|(?:" + fieldGroup + "))=([^&\\s]*)",
+                Pattern.CASE_INSENSITIVE
+        );
     }
 
     /**
-     * 기본 민감 헤더 및 JSON·XML 민감 필드 집합을 갖춘 표준 마스커 인스턴스를 반환합니다.
+     * 기본 민감 헤더 및 JSON·XML·Form/쿼리 민감 필드 집합을 갖춘 표준 마스커 인스턴스를 반환합니다.
      *
      * @return 공급사 독립 표준 {@link SensitiveDataMasker}
      */
@@ -133,7 +142,7 @@ public final class SensitiveDataMasker {
     }
 
     /**
-     * 추가로 마스킹할 JSON 필드 또는 XML 태그 이름을 등록한 새 불변 마스커를 반환합니다.
+     * 추가로 마스킹할 JSON 필드, XML 태그 또는 Form/쿼리 파라미터 이름을 등록한 새 불변 마스커를 반환합니다.
      *
      * @param fieldOrTagNames 추가 민감 필드·태그명 가변 인자(공백·{@code null} 무시)
      * @return 필드 규칙이 추가된 새 {@link SensitiveDataMasker}
@@ -151,10 +160,10 @@ public final class SensitiveDataMasker {
     }
 
     /**
-     * 등록된 URI 치환 규칙을 적용해 요청 URI의 민감 경로 세그먼트를 마스킹합니다.
+     * 등록된 URI 치환 규칙과 민감 쿼리 파라미터 패턴을 적용해 요청 URI를 마스킹합니다.
      *
      * @param uri 마스킹할 요청 {@link URI}
-     * @return 민감 경로가 가려진 URI 문자열({@code uri}가 {@code null}이면 빈 문자열)
+     * @return 민감 경로·쿼리가 가려진 URI 문자열({@code uri}가 {@code null}이면 빈 문자열)
      */
     public String maskUri(URI uri) {
         if (uri == null) {
@@ -164,7 +173,7 @@ public final class SensitiveDataMasker {
         for (UriMaskRule rule : uriRules) {
             result = rule.pattern().matcher(result).replaceAll(rule.replacement());
         }
-        return result;
+        return formFieldPattern.matcher(result).replaceAll("$1$2=" + MASK);
     }
 
     /**
@@ -196,9 +205,10 @@ public final class SensitiveDataMasker {
     }
 
     /**
-     * JSON 문자열 및 XML 본문 내 등록된 민감 필드·태그 값을 {@code [MASKED]}로 치환합니다.
+     * JSON 문자열, XML 본문 및 Form-UrlEncoded 본문 내 등록된 민감 필드·태그·브래킷 파라미터 값을
+     * {@code [MASKED]}로 치환합니다.
      *
-     * @param body 원본 JSON 또는 XML 본문 문자열
+     * @param body 원본 JSON, XML 또는 Form-UrlEncoded 본문 문자열
      * @return 민감 필드가 마스킹된 본문 문자열(공백이거나 {@code null}이면 빈 문자열)
      */
     public String maskBody(String body) {
@@ -206,11 +216,12 @@ public final class SensitiveDataMasker {
             return "";
         }
         String jsonMasked = jsonFieldPattern.matcher(body).replaceAll("\"$1\":\"" + MASK + "\"");
-        return xmlTagPattern.matcher(jsonMasked).replaceAll("<$1$2>" + MASK + "</$1>");
+        String xmlMasked = xmlTagPattern.matcher(jsonMasked).replaceAll("<$1$2>" + MASK + "</$1>");
+        return formFieldPattern.matcher(xmlMasked).replaceAll("$1$2=" + MASK);
     }
 
     /**
-     * 예외 메시지 등의 자유 텍스트에서 등록된 URI 치환 규칙과 JSON·XML 민감 필드 패턴을 모두 마스킹합니다.
+     * 예외 메시지 등의 자유 텍스트에서 등록된 URI 치환 규칙과 JSON·XML·Form/쿼리 민감 필드 패턴을 모두 마스킹합니다.
      *
      * @param text 마스킹할 원본 텍스트
      * @return 민감정보가 치환된 텍스트(공백이거나 {@code null}이면 빈 문자열)

@@ -29,6 +29,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -298,6 +300,67 @@ class RestClientFactoryTest {
                 .doesNotContain("4111111111111111")
                 .doesNotContain("api_key_secret_xyz")
                 .doesNotContain("top_secret_xml");
+    }
+
+    /**
+     * Form-UrlEncoded 요청/JSON 응답 옵션, {@code Stripe-Version} 기본 헤더 및
+     * 중첩 브래킷 폼 파라미터·쿼리/응답 {@code client_secret} 마스킹을 검증합니다.
+     *
+     * @param output 테스트 실행 중 캡처된 로그 출력
+     */
+    @Test
+    void formUrlEncodedClientAppliesStripeVersionHeaderAndMasksFormBracketFieldsAndClientSecret(CapturedOutput output) {
+        AtomicReference<MockRestServiceServer> serverRef = new AtomicReference<>();
+        RestClientCustomizer mockCustomizer = builder -> serverRef.set(MockRestServiceServer.bindTo(builder).build());
+
+        RestClientOptions options = RestClientOptions.formUrlEncoded(
+                "StripeSample",
+                "https://api.stripe.com",
+                Duration.ofSeconds(5),
+                Duration.ofSeconds(20),
+                SensitiveDataMasker.standard()
+        ).withDefaultHeaders(Map.of("Stripe-Version", "2026-12-16.endive"));
+
+        RestClient baseClient = RestClientFactory.createClient(options, List.of(mockCustomizer));
+        MockRestServiceServer server = serverRef.get();
+
+        MultiValueMap<String, String> formBody = new LinkedMultiValueMap<>();
+        formBody.add("amount", "2000");
+        formBody.add("currency", "usd");
+        formBody.add("payment_method_data[card][number]", "4242424242424242");
+        formBody.add("payment_method_data[card][cvc]", "123");
+
+        server.expect(requestTo("https://api.stripe.com/v1/payment_intents?client_secret=pi_1_secret_query"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Stripe-Version", "2026-12-16.endive"))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer sk_test_51abc"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_FORM_URLENCODED))
+                .andRespond(withSuccess(
+                        "{\"id\":\"pi_1\",\"client_secret\":\"pi_1_secret_body\",\"status\":\"succeeded\"}",
+                        MediaType.APPLICATION_JSON
+                ));
+
+        String response = RestClientFactory.withBearerAuth(baseClient, BearerAuth.of("sk_test_51abc"))
+                .post()
+                .uri("/v1/payment_intents?client_secret=pi_1_secret_query")
+                .body(formBody)
+                .retrieve()
+                .body(String.class);
+
+        server.verify();
+        assertThat(response).contains("pi_1");
+
+        String logs = output.getAll();
+        assertThat(logs)
+                .contains("StripeSample Request: POST https://api.stripe.com/v1/payment_intents?client_secret=[MASKED]")
+                .contains("Authorization=[Bearer [MASKED]]")
+                .contains("payment_method_data%5Bcard%5D%5Bnumber%5D=[MASKED]")
+                .contains("payment_method_data%5Bcard%5D%5Bcvc%5D=[MASKED]")
+                .contains("\"client_secret\":\"[MASKED]\"")
+                .doesNotContain("4242424242424242")
+                .doesNotContain("pi_1_secret_query")
+                .doesNotContain("pi_1_secret_body")
+                .doesNotContain("sk_test_51abc");
     }
 
     /**

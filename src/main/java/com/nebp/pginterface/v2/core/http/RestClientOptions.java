@@ -12,7 +12,8 @@ import org.springframework.http.MediaType;
 import org.springframework.util.StringUtils;
 
 /**
- * {@link RestClientFactory}로 기반 {@link org.springframework.web.client.RestClient}를
+ * {@link RestClientFactory}로 기반 다중 프로토콜(JSON·XML·Form-UrlEncoded)
+ * {@link org.springframework.web.client.RestClient}를
  * 생성할 때 필요한 클라이언트 이름, 기본 URL, 타임아웃, 미디어 타입, 기본 헤더 및
  * 민감정보 마스킹 정책을 담는 불변 옵션 레코드입니다.
  *
@@ -37,6 +38,8 @@ public record RestClientOptions(
 ) {
 
     private static final MediaType TEXT_XML_UTF8 = new MediaType("text", "xml", StandardCharsets.UTF_8);
+    private static final MediaType FORM_URLENCODED_UTF8 =
+            new MediaType("application", "x-www-form-urlencoded", StandardCharsets.UTF_8);
 
     /**
      * 클라이언트 이름, 기본 URL(스킴·호스트), 양수 타임아웃 및 헤더 안전성을 검증하고
@@ -131,6 +134,37 @@ public record RestClientOptions(
                 readTimeout,
                 TEXT_XML_UTF8,
                 List.of(MediaType.TEXT_XML, MediaType.APPLICATION_XML),
+                Map.of(),
+                masker
+        );
+    }
+
+    /**
+     * Form-UrlEncoded 요청 및 JSON 응답({@code application/x-www-form-urlencoded; charset=UTF-8},
+     * {@code Accept: application/json})과 지정된 {@link SensitiveDataMasker} 정책을 사용하는
+     * {@link RestClientOptions}를 생성합니다.
+     *
+     * @param clientName 로그 식별용 클라이언트 이름
+     * @param baseUrl 기본 URL
+     * @param connectTimeout TCP 연결 타임아웃
+     * @param readTimeout HTTP 읽기 타임아웃
+     * @param masker 적용할 {@link SensitiveDataMasker} 정책
+     * @return 검증된 Form-UrlEncoded/JSON {@link RestClientOptions}
+     */
+    public static RestClientOptions formUrlEncoded(
+            String clientName,
+            String baseUrl,
+            Duration connectTimeout,
+            Duration readTimeout,
+            SensitiveDataMasker masker
+    ) {
+        return new RestClientOptions(
+                clientName,
+                baseUrl,
+                connectTimeout,
+                readTimeout,
+                FORM_URLENCODED_UTF8,
+                List.of(MediaType.APPLICATION_JSON),
                 Map.of(),
                 masker
         );
