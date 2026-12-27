@@ -36,7 +36,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 ### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG·도메인 독립 인프라
 - `http`: `RestClientFactory`, `RestClientOptions`, `RestClientSupport`, `RestClientLoggingInterceptor`, `HttpAuth`(`BasicAuth`, `BearerAuth`, `HeaderAuth`)
 - `exception`: `ExternalApiException`(HTTP `4xx`/`5xx`), `ExternalTransportException`(타임아웃·네트워크 장애 마스킹 및 원인 트리 정화)
-- `support`: `SensitiveDataMasker`(불변 정책 기반 JSON·XML·Form-UrlEncoded·헤더·URI/쿼리·원인 트리 마스킹), `PathSegmentValidator`
+- `support`: `SensitiveDataMasker`(불변 정책 기반 JSON·XML·Form-UrlEncoded·헤더·URI/쿼리·원인 트리 마스킹), `PathSegmentValidator`, `ActionUriValidator`(HATEOAS 액션 링크 Same-Origin·허용 도메인 검증 및 재인코딩 없는 `URI` 변환)
 
 ### 2. 공급사 계층 (`com.nebp.pginterface.v2.provider.<pg>`)
 - **`tosspayments`**: `TossPaymentsMasking`, `TossPaymentsProperties`, `TossPaymentsRestClientConfig`, `TossPaymentsClient` (`confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`), `request`·`response`·`model` 불변 `record`, `TossPaymentsApiException` / `TossPaymentsTransportException` / `TossPaymentsErrorCode`

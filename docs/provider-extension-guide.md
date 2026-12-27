@@ -50,7 +50,7 @@ src/main/java/com/nebp/pginterface/v2/provider/mavewaypay/
 | **설정 프로퍼티** | `nebp.pg.v2.<pg>` prefix 사용 | `nebp.pg.v2.mavewaypay` | `secretKey` 고정 설정 |
 | **요청·응답 DTO** | `<Pg><Action>Request` / `<Pg><Action>Response` (**`Outbound` 생략**, `*Payload` 금지) | `MavewayPayApproveRequest`, `MavewayPayApproveResponse` | `MavewayPayApproveOutboundPayload`, `OutboundRequest` |
 | **하위·오류 DTO** | `<Pg><Name>Info` / `<Pg><Name>Detail`, 오류 `<Pg>ErrorResponse` (`*WebhookPayload`는 수신 웹훅 전용) | `MavewayPayCardInfo`, `MavewayPayErrorResponse` | 일반 응답 DTO에 `Payload` 접미사 |
-| **코어 참조** | HTTP·인증·경로검증·예외는 `v2.core.*` 재사용 | `RestClientFactory`, `BasicAuth` / `BearerAuth`, `PathSegmentValidator` | `RestTemplate`, `WebClient`, `FeignClient` |
+| **코어 참조** | HTTP·인증·경로·액션 URI 검증·예외는 `v2.core.*` 재사용 | `RestClientFactory`, `BasicAuth` / `BearerAuth`, `PathSegmentValidator`, `ActionUriValidator` | `RestTemplate`, `WebClient`, `FeignClient` |
 
 ---
 
@@ -160,7 +160,7 @@ public class MavewayPayTransportException extends ExternalTransportException {
 각 메서드는 PG 공식 REST 엔드포인트와 1:1로 매핑하며 아래 5단계를 지킵니다.
 
 1. **시그니처 순서 통일**: `(Auth auth, [String pathVar...], [RequestDto request], [String idempotencyKey]) -> ResponseDto` (PG 전용 식별자 예: `mid`는 Request DTO 또는 전용 파라미터로 전달)
-2. **호출 전 Fail-Fast 검증**: `RestClientFactory.withBasicAuth`/`withBearerAuth`/`withAuth`로 인증 뷰(및 선택적 `baseUrlOverride`) 파생, `PathSegmentValidator.requireSafe(...)` 경로 검증, `Objects.requireNonNull(request, ...)` 확인
+2. **호출 전 Fail-Fast 검증**: `RestClientFactory.withBasicAuth`/`withBearerAuth`/`withAuth`로 인증 뷰(및 선택적 `baseUrlOverride`) 파생, 경로 변수는 `PathSegmentValidator.requireSafe(...)`, HATEOAS 전체 액션 링크(`_links`/`_actions`)는 `ActionUriValidator.requireSameOrigin(...)` / `requireAllowedUri(...)` 검증 후 `RestClient.uri(URI)` 호출, `Objects.requireNonNull(request, ...)` 확인
 3. **멱등성 헤더 지원**: 상태 변경 API에서 PG 스펙이 지원할 때 `RestClientSupport.applyHeaderIfHasText(...)`로 비어 있지 않은 `idempotencyKey` 전달(CRLF 제어문자 차단)
 4. **HTTP 오류 보존**: `.onStatus(HttpStatusCode::isError, this::handleErrorResponse)`에서 `<Pg>ApiException`으로 변환 (비정형 본문 `RestClientSupport.extractMaskedErrorText(..., MavewayPayMasking.MASKER)`)
 5. **전송 장애 마스킹**: `RestClientSupport.execute(...)` / `executeVoid(...)`로 감싸 `RestClientException`을 `<Pg>TransportException`으로 변환

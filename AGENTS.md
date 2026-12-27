@@ -19,7 +19,7 @@
 ## 2. 아키텍처 경계 및 네이밍 규칙 (JLBP-2, JLBP-6)
 
 - **패키지 계층 분리 및 순수 SDK 경계**:
-  - `com.nebp.pginterface.v2.core.*`: 공급사·도메인 독립 공통 HTTP 클라이언트 팩토리(`RestClientFactory`, `RestClientOptions`, `RestClientSupport`, `RestClientLoggingInterceptor`), HTTP 인증 모델(`HttpAuth`, `BasicAuth`, `BearerAuth`, `HeaderAuth`), API·전송 예외(`ExternalApiException`, `ExternalTransportException`), 정책 기반 민감정보 마스킹 및 경로 검증 유틸리티(`SensitiveDataMasker`, `PathSegmentValidator`)
+  - `com.nebp.pginterface.v2.core.*`: 공급사·도메인 독립 공통 HTTP 클라이언트 팩토리(`RestClientFactory`, `RestClientOptions`, `RestClientSupport`, `RestClientLoggingInterceptor`), HTTP 인증 모델(`HttpAuth`, `BasicAuth`, `BearerAuth`, `HeaderAuth`), API·전송 예외(`ExternalApiException`, `ExternalTransportException`), 정책 기반 민감정보 마스킹 및 경로·액션 URI 검증 유틸리티(`SensitiveDataMasker`, `PathSegmentValidator`, `ActionUriValidator`)
   - `com.nebp.pginterface.v2.provider.<pg>.*`: 특정 PG사 전용 설정(`config`), 1:1 API 클라이언트(`client`), 요청(`request`)·응답(`response`)·중첩/공통 하위 모델(`model`), PG별 API·전송 예외(`exception`)
   - **책임 경계**: `PGInterface`에는 비즈니스 로직(원장 금액 대조, 결제수단 DB 영속화 및 빌링키 암복호화, 복합 결제 시나리오 조율, 멱등 재시도 판단)을 두지 않으며, 이는 상위 애플리케이션(페이먼트·배치·어드민)에서 담당한다. `PGInterface`는 PG API 호출, DTO 직렬화/역직렬화, 민감정보 마스킹 로깅, 예외 변환에만 집중한다.
 - **의존성 단방향 및 프로바이더 격리 원칙**: `v2.core`는 절대로 `v2.provider.*`를 import하거나 특정 PG DTO·URI 패턴을 내장/노출하지 않으며, 각 공급사(`v2.provider.<pgA>`)는 다른 공급사(`v2.provider.<pgB>`)를 직접 참조하지 않는다(`PgArchitectureTest` 자동 검증).
@@ -29,7 +29,7 @@
 - **클래스명 네이밍 원칙**:
   - 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2TossPaymentsClient` 금지 → `TossPaymentsClient` 사용, `PgArchitectureTest` 자동 검증).
   - `v2.provider.<pg>.*` 패키지의 모든 최상위 타입은 결제수단명·약칭과 혼동되지 않도록 **정식 PG사명 접두사**로 통일한다(예: `TossPayments*`, `MavewayPay*`). 신규 PG 프로바이더 추가 시 `PgArchitectureTest`에도 해당 접두사 규칙을 함께 등록한다.
-  - 반면 도메인·공급사 독립적인 `v2.core.*` 클래스(`RestClientFactory`, `RestClientOptions`, `RestClientSupport`, `RestClientLoggingInterceptor`, `HttpAuth`, `BasicAuth`, `BearerAuth`, `HeaderAuth`, `ExternalApiException`, `ExternalTransportException`, `PathSegmentValidator`, `SensitiveDataMasker`)에는 불필요한 `Pg` 또는 `Provider` 접두사를 붙이지 않는다(`PgArchitectureTest` 자동 검증).
+  - 반면 도메인·공급사 독립적인 `v2.core.*` 클래스(`RestClientFactory`, `RestClientOptions`, `RestClientSupport`, `RestClientLoggingInterceptor`, `HttpAuth`, `BasicAuth`, `BearerAuth`, `HeaderAuth`, `ExternalApiException`, `ExternalTransportException`, `PathSegmentValidator`, `ActionUriValidator`, `SensitiveDataMasker`)에는 불필요한 `Pg` 또는 `Provider` 접두사를 붙이지 않는다(`PgArchitectureTest` 자동 검증).
 - **단일 책임 원칙(SRP) 및 복잡도 제한**: 하나의 클래스나 메서드가 여러 책임을 동시에 갖지 않도록 협력 클래스·메서드로 분리한다. 프로덕션 소스는 파일당 최대 320줄, 클래스당 메서드·생성자 최대 12개, 메서드 본문 최대 45줄, McCabe 순환 복잡도(Cyclomatic Complexity) 최대 10 이하를 유지한다(`CodeComplexityTest` 자동 검증).
 
 ---
@@ -48,6 +48,8 @@
   - `connectTimeout`과 `readTimeout`은 모두 양수(`> 0`)여야 하며 `baseUrl`은 `RestClientOptions.validateBaseUrl(...)`로 `http`/`https` 스킴과 호스트 존재 여부를 함께 검증한다.
 - **경로 변수(Path Segment) 검증**:
   - URI 경로에 삽입되는 `paymentKey`, `billingKey`, `orderId` 등은 HTTP 호출 전 `PathSegmentValidator.requireSafe(...)`를 통해 `null`/공백, `/`, `\`, `..`, 제어문자 포함 여부를 검증한다.
+- **HATEOAS 액션 링크 검증**:
+  - 외부 PG가 응답으로 반환한 `_links.*.href` / `_actions.*.href` 전체 URL을 그대로 재호출할 때는 `ActionUriValidator.requireSameOrigin(...)` 또는 `requireAllowedUri(...)`로 허용 Origin·HTTPS 도메인 및 점 세그먼트 경로 탐색을 검증하고, `RestClient.uri(URI)` 오버로드로 호출해 퍼센트 이중 인코딩과 SSRF·인증 헤더 유출을 차단한다.
 
 ---
 
@@ -72,7 +74,7 @@
 
 - **프로바이더 클라이언트 메서드 5단계 작성 표준 (`v2.provider.<pg>.client.*Client`)**:
   1. **1:1 엔드포인트 매핑 및 시그니처 통일**: 메서드 하나당 PG사의 공식 REST 엔드포인트 하나와 1:1로 매핑하며, 파라미터 순서는 `(Auth auth, [String pathVar...], [RequestDto request], [String idempotencyKey]) -> ResponseDto`로 통일한다. 비즈니스 로직이나 미사용 필드를 포함한 래퍼 인증 객체를 두지 않고, 특정 PG 전용 파라미터(예: `mid`)는 해당 PG의 Request DTO 또는 전용 인자로 받는다.
-  2. **HTTP 호출 전 즉시 검증 (Fail-Fast)**: `RestClientFactory.withBasicAuth(...)` / `withBearerAuth(...)` / `withAuth(...)`로 인증 뷰를 파생하고, URI 경로 변수는 `PathSegmentValidator.requireSafe(value, "fieldName")`로 검증하며, 요청 본문 DTO는 `Objects.requireNonNull(request, ...)`로 확인한 뒤 HTTP 호출을 실행한다.
+  2. **HTTP 호출 전 즉시 검증 (Fail-Fast)**: `RestClientFactory.withBasicAuth(...)` / `withBearerAuth(...)` / `withAuth(...)`로 인증 뷰를 파생하고, URI 경로 변수는 `PathSegmentValidator.requireSafe(value, "fieldName")`로 검증하며, HATEOAS 전체 액션 링크(`_links`/`_actions`)는 `ActionUriValidator.requireSameOrigin(...)` / `requireAllowedUri(...)`로 검증한 뒤 `RestClient.uri(URI)`로 호출하고, 요청 본문 DTO는 `Objects.requireNonNull(request, ...)`로 확인한 뒤 HTTP 호출을 실행한다.
   3. **멱등성 헤더 지원**: 상태 변경 API(`confirm`, `chargeBilling`, `cancel` 등)는 PG 스펙이 멱등 헤더를 지원할 때 선택 인자 `idempotencyKey`가 비어 있지 않은 경우에만 `RestClientSupport.applyHeaderIfHasText(...)`로 PG 규격 멱등 헤더를 전송한다.
   4. **공급사 HTTP 오류 응답 보존 (`ExternalApiException`)**: `4xx` / `5xx` HTTP 오류 응답 본문(`code`, `message` 등)을 파싱(실패 시 `RestClientSupport.extractMaskedErrorText(..., <Pg>Masking.MASKER)`)해 `<Pg>ApiException`(`ExternalApiException` 하위)으로 전달한다. 상위 애플리케이션이 `is4xxClientError()`, `is5xxServerError()`, `matches(...)`를 통해 비즈니스 예외 변환, 멱등 조회, 수단 비활성화 또는 대사 대상 적재를 직접 결정한다.
   5. **전송 장애 마스킹 (`ExternalTransportException`)**: 호출 전체를 `RestClientSupport.execute(...)` / `executeVoid(...)`로 감싸 타임아웃·네트워크 I/O 장애(`RestClientException`) 발생 시 공급사 마스커가 적용된 `<Pg>TransportException`(`ExternalTransportException` 하위)을 던지되, `cause`·`suppressed` 트리 전체에 민감 정보가 포함되어 있으면 `cause` 자체를 제거(`null`)해 상위 애플리케이션이 미확정(`UNKNOWN`) 대사 대상으로 안전하게 분기할 수 있게 한다.
@@ -123,12 +125,12 @@
 4. `RestTemplate`, `WebClient`, `FeignClient`가 전혀 사용되지 않았는가? (`PgArchitectureTest` 자동 검증)
 5. 모든 `provider` 하위의 `request` / `response` / `model` 패키지가 `dto` 단일 패키지 없이 역할별로 분리되었으며 네이밍과 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)`를 따르는가? (`PgArchitectureTest` 자동 검증)
 6. 외부 HTTP 클라이언트에 양수 `connectTimeout` / `readTimeout`이 명시되었으며, 스토어별 인증 키가 설정 파일에 고정되지 않고 요청마다 `HttpAuth`(`BasicAuth`, `BearerAuth`, `HeaderAuth`) 및 `RestClientFactory`로 동적 전달되는가?
-7. Path Variable 입력값에 대한 공백·경로 탐색(`..`, `/`, `\`) 검증이 `PathSegmentValidator.requireSafe(...)`로 수행되는가?
+7. Path Variable 입력값에 대한 공백·경로 탐색(`..`, `/`, `\`) 검증이 `PathSegmentValidator.requireSafe(...)`로, HATEOAS 전체 액션 링크(`_links`/`_actions`) 검증 및 호출이 `ActionUriValidator` + `RestClient.uri(URI)`로 수행되는가?
 8. 상태 변경 API(`confirm`, `chargeBilling`, `cancel`)가 `Idempotency-Key` 등 PG 규격 멱등 헤더를 지원하며 비즈니스 로직 없이 순수 1:1 요청·응답 DTO 계약을 지키는가?
 9. HTTP 오류(`4xx`/`5xx`)가 `ExternalApiException`(`TossPaymentsApiException`)으로, Timeout/네트워크 장애가 마스킹된 `ExternalTransportException`(`TossPaymentsTransportException`)으로 변환되어 상위 애플리케이션이 안전하게 분기할 수 있는가?
 10. 헤더, URI 경로, JSON·XML 바디, 예외 메시지·원인 예외 트리, `toString()`(`BasicAuth`, `BearerAuth`, `HeaderAuth` 포함) 어디에도 평문 비밀값이 남지 않는가?
 11. 모든 패키지의 `package-info.java`, 모든 파일(클래스·인터페이스·`record`·`enum`)의 책임 주석, 모든 메서드·생성자의 동작 주석(프로바이더 `*Client` API 메서드의 공식 문서 `@see` 링크 포함)이 누락 및 doclint 오류 없이 작성되었는가? (`SourceDocumentationTest`, `./gradlew javadoc` 자동 검증)
-12. 하나의 클래스나 메서드가 과도한 복잡도를 가지거나 여러 책임(SRP 위반)을 동시에 가지고 있지 않은가? (`CodeComplexityTest` 자동 검증 및 단일 책임 분리 리뷰)
+12. 하나의 클래스나 메서드가 과도한 복잡도를 가지거나 여러 책임(SRP 위반)을 동시에 가지고 있지 않는가? (`CodeComplexityTest` 자동 검증 및 단일 책임 분리 리뷰)
 
 ### 8.2 신규 PG 프로바이더 추가 전용 병합 체크리스트 (10대 항목)
 
@@ -137,7 +139,7 @@
 1. **패키지 구조 및 `package-info.java` 완비**: `v2.provider.<pg>` 및 하위 `config`, `client`, `request`, `response`, `model`, `exception` 모든 디렉터리에 역할과 아키텍처 의존 경계를 설명하는 한글 `package-info.java`가 존재하며 빈 패키지 디렉터리나 `dto` 단일 패키지가 없는가? (`SourceDocumentationTest`, `PgArchitectureTest` 자동 검증)
 2. **정식 PG사 접두사 통일 & `PgArchitectureTest` 규칙 등록**: 모든 최상위 클래스·레코드·열거형이 결제수단·약칭과 혼동되지 않는 정식 PG사명(`<Pg>*`, 예: `TossPayments*`, `MavewayPay*`)으로 시작하고 `V2`가 포함되지 않았으며, `PgArchitectureTest`에 해당 프로바이더 접두사 검증 `@ArchTest`가 추가되었는가?
 3. **프로퍼티 기본값 무설정 기동 & 격리 `RestClient` 구성**: `<Pg>Properties`가 `nebp.pg.v2.<pg>` prefix와 `@DefaultValue`(양수 `connectTimeout`/`readTimeout`, `RestClientOptions.validateBaseUrl` 호스트·스킴 검증, 스토어별 시크릿·인증 키 미포함)를 사용해 YAML 설정 없이도 기동되며, `<Pg>RestClientConfig`가 전역 `RestClientCustomizer` 등록 없이 `RestClientFactory.createClient(...)`(또는 `createJsonClient(...)`)와 기본 Bean 이름(`<pg>RestClient`, `@Qualifier("<pg>RestClient")`)으로 격리 구성되었는가?
-4. **순수 1:1 엔드포인트 매핑 & 비즈니스 로직 완전 배제**: `<Pg>Client`가 원장 금액 대조·결제수단 DB 영속화·빌링키 암복호화·복합 시나리오 조율·재시도 판단 없이 공식 REST 엔드포인트와 1:1 매핑되고, `(Auth auth, [String pathVar...], [RequestDto request], [String idempotencyKey]) -> ResponseDto` 시그니처 순서와 호출 전 Fail-Fast 검증(`RestClientFactory.withBasicAuth`/`withBearerAuth`/`withAuth`, `PathSegmentValidator.requireSafe`, `Objects.requireNonNull`)을 지키는가?
+4. **순수 1:1 엔드포인트 매핑 & 비즈니스 로직 완전 배제**: `<Pg>Client`가 원장 금액 대조·결제수단 DB 영속화·빌링키 암복호화·복합 시나리오 조율·재시도 판단 없이 공식 REST 엔드포인트와 1:1 매핑되고, `(Auth auth, [String pathVar...], [RequestDto request], [String idempotencyKey]) -> ResponseDto` 시그니처 순서와 호출 전 Fail-Fast 검증(`RestClientFactory.withBasicAuth`/`withBearerAuth`/`withAuth`, `PathSegmentValidator.requireSafe`, HATEOAS 링크 시 `ActionUriValidator` + `RestClient.uri(URI)`, `Objects.requireNonNull`)을 지키는가?
 5. **멱등성 헤더 조건부 전송**: 상태 변경 API(승인, 빌링 과금, 취소 등)가 해당 PG 스펙의 멱등성 헤더를 지원할 때 선택 인자 `idempotencyKey`가 비어 있지 않은 경우에만 `RestClientSupport.applyHeaderIfHasText(...)`로 PG 규격 멱등 헤더를 전송하는가?
 6. **요청·응답·모델 패키지 분리, 네이밍 대칭 & 역직렬화 안전성**: `request`(`<Pg><Action>Request`), `response`(`<Pg><Action>Response`, `<Pg>ErrorResponse`), `model`(중첩·공통 하위 객체 `<Pg><Name>Info` / `<Pg><Name>Detail`) 패키지로 분리되어(`Outbound`/`Payload` 미사용, 단방향 수신 웹훅만 `*WebhookPayload`), 불변 `record` + `@JsonIgnoreProperties(ignoreUnknown = true)` + 선택 요청 필드 `@JsonInclude(JsonInclude.Include.NON_NULL)` + 응답 컬렉션 `List.copyOf(...)` 방어적 복사가 적용되었는가?
 7. **공통 예외 계층 상속 및 원인 예외 트리(`cause`·`suppressed`) 민감정보 차단**: `<Pg>ApiException`(`ExternalApiException` 상속, 에러 코드 매칭 헬퍼 제공)과 `<Pg>TransportException`(`ExternalTransportException` 상속, `RestClientSupport.execute` 감싸기 및 `<Pg>Masking.MASKER` 기반 `sanitizeCause` 재귀 제거)이 구현되어 상위 애플리케이션이 `4xx`/`5xx`/전송 장애(`UNKNOWN` 대사)를 일관되게 분기할 수 있는가?

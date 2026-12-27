@@ -53,7 +53,7 @@ public class PaymentApplication {
 ```
 
 > [!NOTE]
-> `core` 패키지의 `RestClientFactory`, `RestClientSupport`, `BasicAuth`, `BearerAuth`, `HeaderAuth`, `PathSegmentValidator`, `SensitiveDataMasker`는 순수 정적 유틸/모델 클래스이므로 별도 Spring Bean으로 등록되지 않습니다.
+> `core` 패키지의 `RestClientFactory`, `RestClientSupport`, `BasicAuth`, `BearerAuth`, `HeaderAuth`, `PathSegmentValidator`, `ActionUriValidator`, `SensitiveDataMasker`는 순수 정적 유틸/모델 클래스이므로 별도 Spring Bean으로 등록되지 않습니다.
 
 ### 2.2 공통 `application.yml` 설정 (`nebp.pg.v2.<pg>`)
 멀티 스토어 환경에서는 가맹점마다 API 인증 키가 다르므로 **`secretKey`나 액세스 토큰을 `application.yml`에 고정하지 않습니다.** 설정 파일에는 PG별 공통 엔드포인트 URL과 네트워크 타임아웃만 정의합니다.
@@ -173,9 +173,9 @@ try {
   - `applyHeaderIfHasText`: 공백·`null` 값은 생략하고 CRLF·ISO 제어문자가 포함된 헤더 값은 즉시 차단합니다.
   - `readBodyBytes` / `extractMaskedErrorText`: 오류 응답 본문을 안전하게 읽어 공급사 마스킹 정책으로 정화합니다.
 
-### 5.2 [`PathSegmentValidator`](../src/main/java/com/nebp/pginterface/v2/core/support/PathSegmentValidator.java)
-- URI 경로 변수(`paymentKey`, `billingKey`, `orderId` 등)를 삽입하기 전에 `PathSegmentValidator.requireSafe(value, "fieldName")`를 호출합니다.
-- `null` 또는 공백 문자열, `/`, `\`, `..`, 공백 문자, ISO 제어 문자가 포함된 경우 HTTP 호출 전에 즉시 `IllegalArgumentException`을 던져 경로 조작(Path Traversal)을 원천 차단합니다.
+### 5.2 [`PathSegmentValidator`](../src/main/java/com/nebp/pginterface/v2/core/support/PathSegmentValidator.java) & [`ActionUriValidator`](../src/main/java/com/nebp/pginterface/v2/core/support/ActionUriValidator.java)
+- **단일 경로 변수 검증 (`PathSegmentValidator`)**: URI 경로 세그먼트(`paymentKey`, `billingKey`, `orderId` 등)를 템플릿에 삽입하기 전에 `PathSegmentValidator.requireSafe(value, "fieldName")`를 호출해 `null`/공백, `/`, `\`, `..`, 공백 문자, ISO 제어 문자 포함 여부를 차단합니다.
+- **HATEOAS 액션 링크 검증 (`ActionUriValidator`)**: 응답의 `_links.*.href` / `_actions.*.href`처럼 암호화 토큰이 퍼센트 인코딩되어 포함된 전체 URL을 저장해 두었다가 그대로 호출하는 PG(예: Worldpay Access)는 `ActionUriValidator.requireSameOrigin(...)` 또는 `requireAllowedUri(...)`로 동일 Origin·허용 HTTPS 다중 레이블 도메인 및 세그먼트 단위 점 탐색(`.`,`..`,`%2e`)을 검증한 뒤, 반드시 **`RestClient.uri(URI)`** 오버로드로 전송해 이중 인코딩(`%3D` → `%253D`)과 SSRF·인증 헤더 유출을 방지합니다.
 
 ### 5.3 [`SensitiveDataMasker`](../src/main/java/com/nebp/pginterface/v2/core/support/SensitiveDataMasker.java) (불변 정책 기반 4대 누출 차단)
 코어는 특정 PG의 URI 패턴을 내장하지 않으며, 공급사가 `SensitiveDataMasker.standard()`에 `withUriPattern(...)`, `withSensitiveHeaders(...)`, `withSensitiveFields(...)`를 추가해 로깅 인터셉터·오류 파서·전송 예외에 일관 주입합니다.
