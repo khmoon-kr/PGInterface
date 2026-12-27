@@ -159,6 +159,17 @@ class PgArchitectureTest {
                     .should().haveSimpleNameStartingWith("TossPayments");
 
     /**
+     * 월드페이 엑세스(Worldpay Access)와 WPG 프로바이더를 명확히 구분하고 네이밍을 통일하기 위해
+     * {@code v2.provider.worldpayaccess..} 패키지의 모든 최상위 타입 이름이 {@code WorldpayAccess}로
+     * 시작하는지 검증합니다.
+     */
+    @ArchTest
+    static final ArchRule worldpayAccessProviderTypesMustStartWithWorldpayAccess =
+            classes().that().resideInAPackage("..v2.provider.worldpayaccess..")
+                    .and(topLevelClasses())
+                    .should().haveSimpleNameStartingWith("WorldpayAccess");
+
+    /**
      * 도메인·공급사 독립적인 코어 계층({@code v2.core..})의 모든 타입 이름에
      * 불필요한 {@code Pg} 또는 {@code Provider} 접두사가 포함되지 않았는지 검증합니다.
      */

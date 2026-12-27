@@ -10,7 +10,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 [PGInterface (v2.core + v2.provider.*)]   ← 1:1 PG API 호출, 동적 인증 헤더, 마스킹 로깅, API/전송 예외
                  │
                  ▼
-[외부 PG사 REST API]                      ← TossPayments, (확장 PG: MavewayPay 등)
+[외부 PG사 REST API]                      ← TossPayments, Worldpay Access, (확장 PG: WPG, Checkout.com, Omise, Stripe 등)
 ```
 
 - **HTTP 클라이언트 단일화**: **Spring `RestClient` 전용**(`RestTemplate`, `WebClient`, `FeignClient` 미사용)
@@ -26,6 +26,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 |---|---|---|
 | [**공통 사용 설명서**](./docs/common-usage-guide.md) | 페이먼트·배치·어드민 앱 개발자 | 책임 경계, Spring 연동 및 `application.yml`, 멀티 스토어 `HttpAuth`(`BasicAuth`·`BearerAuth`·`HeaderAuth`), `ExternalApiException`·`ExternalTransportException` 기반 대사 분기, `RestClientFactory`·`RestClientSupport`·보안 마스킹·테스트 가이드 |
 | [**토스페이먼츠 프로바이더 가이드**](./docs/providers/tosspayments.md) | 토스페이먼츠 연동 개발자 | `TossPaymentsPaymentClient` · `TossPaymentsBillingClient` 2분할 Bean·프로퍼티(`read-timeout: 60s`), 7개 API 상세 매핑, 호출 예제, `TossPaymentsErrorCode` 대응 표 |
+| [**월드페이 엑세스 프로바이더 가이드**](./docs/providers/worldpay-access.md) | Worldpay Access 연동 개발자 | `WP-Api-Version: 2024-06-01`, `WorldpayAccessPaymentClient` · `WorldpayAccessManagementClient` 2분할, Integrated 3DS(DDC·Challenge) 및 HATEOAS `_links`/`_actions` 원문 `URI` 호출 예제 |
 | [**신규 PG 프로바이더 확장 가이드**](./docs/provider-extension-guide.md) | 신규 PG(`MavewayPay` 등) 추가 개발자 | 표준 디렉터리 구조, `<Pg><Action>Request`/`Response` 네이밍, 5단계 클라이언트 구현 템플릿, **신규 PG 추가 10대 병합 체크리스트 및 PR 점검표 템플릿** |
 | [**개발 및 코드 리뷰 규칙 (AGENTS.md)**](./AGENTS.md) | 라이브러리 기여자·리뷰어 | 설계·보안·Javadoc·복잡도 규칙, **공통 12대 병합 체크리스트 & 신규 PG 추가 10대 병합 체크리스트** |
 
@@ -40,6 +41,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 
 ### 2. 공급사 계층 (`com.nebp.pginterface.v2.provider.<pg>`)
 - **`tosspayments`**: `TossPaymentsMasking`, `TossPaymentsProperties`, `TossPaymentsRestClientConfig`, `TossPaymentsPaymentClient` (`confirm`, `cancel`, `getPaymentByPaymentKey`, `getPaymentByOrderId`), `TossPaymentsBillingClient` (`issueBillingKey`, `chargeBilling`, `deleteBillingKey`), `request`·`response`·`model` 불변 `record`, `TossPaymentsApiException` / `TossPaymentsTransportException` / `TossPaymentsErrorCode`
+- **`worldpayaccess`**: `WorldpayAccessMasking`, `WorldpayAccessProperties` (`WP-Api-Version: 2024-06-01`), `WorldpayAccessRestClientConfig`, `WorldpayAccessPaymentClient` (`createPayment`, `supply3dsDeviceData`, `complete3dsChallenge`), `WorldpayAccessManagementClient` (`queryPayment`, `settle`, `partialSettle`, `cancel`, `partialCancel`, `refund`, `partialRefund`, `reverse`, `incrementalAuthorize`), `request`·`response`·`model` 불변 `record`, `WorldpayAccessApiException` / `WorldpayAccessTransportException` / `WorldpayAccessErrorCode`
 
 ---
 
