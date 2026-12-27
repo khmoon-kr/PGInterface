@@ -24,10 +24,10 @@
   - **책임 경계**: `PGInterface`에는 비즈니스 로직(원장 금액 대조, 결제수단 DB 영속화 및 빌링키 암복호화, 복합 결제 시나리오 조율, 멱등 재시도 판단)을 두지 않으며, 이는 상위 애플리케이션(페이먼트·배치·어드민)에서 담당한다. `PGInterface`는 PG API 호출, DTO 직렬화/역직렬화, 민감정보 마스킹 로깅, 예외 변환에만 집중한다.
 - **의존성 단방향 및 프로바이더 격리 원칙**: `v2.core`는 절대로 `v2.provider.*`를 import하거나 특정 PG DTO·URI 패턴을 내장/노출하지 않으며, 각 공급사(`v2.provider.<pgA>`)는 다른 공급사(`v2.provider.<pgB>`)를 직접 참조하지 않는다(`PgArchitectureTest` 자동 검증).
 - **Spring Bean·프로퍼티 네이밍 규칙**:
-  - `@Configuration`, `@Component`, `@Service`, `@Bean`에는 `"v2..."` 등 불필요한 명시적 Bean 이름을 지정하지 않고 Spring 기본 Bean 이름(클래스·메서드명 기준, 예: `tossPaymentsClient`, `tossPaymentsRestClient`)을 사용한다(`PgArchitectureTest` 자동 검증).
+  - `@Configuration`, `@Component`, `@Service`, `@Bean`에는 `"v2..."` 등 불필요한 명시적 Bean 이름을 지정하지 않고 Spring 기본 Bean 이름(클래스·메서드명 기준, 예: `tossPaymentsPaymentClient`, `tossPaymentsBillingClient`, `tossPaymentsRestClient`)을 사용한다(`PgArchitectureTest` 자동 검증).
   - 설정 프로퍼티는 `nebp.pg.v2.<pg>` prefix를 사용한다.
 - **클래스명 네이밍 원칙**:
-  - 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2TossPaymentsClient` 금지 → `TossPaymentsClient` 사용, `PgArchitectureTest` 자동 검증).
+  - 패키지 경로(`com.nebp.pginterface.v2.*`)로 세대가 구분되므로, 클래스·인터페이스·레코드·열거형 이름에는 `V2` 명칭을 포함하지 않는다(예: `V2TossPaymentsPaymentClient` 금지 → `TossPaymentsPaymentClient` 사용, `PgArchitectureTest` 자동 검증).
   - `v2.provider.<pg>.*` 패키지의 모든 최상위 타입은 결제수단명·약칭과 혼동되지 않도록 **정식 PG사명 접두사**로 통일한다(예: `TossPayments*`, `MavewayPay*`). 신규 PG 프로바이더 추가 시 `PgArchitectureTest`에도 해당 접두사 규칙을 함께 등록한다.
   - 반면 도메인·공급사 독립적인 `v2.core.*` 클래스(`RestClientFactory`, `RestClientOptions`, `RestClientSupport`, `RestClientLoggingInterceptor`, `HttpAuth`, `BasicAuth`, `BearerAuth`, `HeaderAuth`, `ExternalApiException`, `ExternalTransportException`, `PathSegmentValidator`, `ActionUriValidator`, `SensitiveDataMasker`)에는 불필요한 `Pg` 또는 `Provider` 접두사를 붙이지 않는다(`PgArchitectureTest` 자동 검증).
 - **단일 책임 원칙(SRP) 및 복잡도 제한**: 하나의 클래스나 메서드가 여러 책임을 동시에 갖지 않도록 협력 클래스·메서드로 분리한다. 프로덕션 소스는 파일당 최대 320줄, 클래스당 메서드·생성자 최대 12개, 메서드 본문 최대 45줄, McCabe 순환 복잡도(Cyclomatic Complexity) 최대 10 이하를 유지한다(`CodeComplexityTest` 자동 검증).

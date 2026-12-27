@@ -4,4 +4,4 @@ nebp:
       tosspayments:
         base-url: https://api.tosspayments.com
         connect-timeout: 5s
-        read-timeout: 20s
+        read-timeout: 60s

@@ -14,21 +14,21 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *
  * @param baseUrl 토스페이먼츠 API 기본 URL(기본값: {@value #DEFAULT_BASE_URL})
  * @param connectTimeout TCP 연결 타임아웃(양수, 기본값 5초)
- * @param readTimeout HTTP 응답 읽기 타임아웃(양수, 기본값 20초)
+ * @param readTimeout HTTP 응답 읽기 타임아웃(양수, 기본값 60초 — 자동결제 공식 권고치)
  */
 @ConfigurationProperties(prefix = "nebp.pg.v2.tosspayments")
 public record TossPaymentsProperties(
         @DefaultValue(DEFAULT_BASE_URL) String baseUrl,
         @DefaultValue("5s") Duration connectTimeout,
-        @DefaultValue("20s") Duration readTimeout
+        @DefaultValue("60s") Duration readTimeout
 ) {
 
     /** 기본 토스페이먼츠 API 운영 엔드포인트 URL */
     public static final String DEFAULT_BASE_URL = "https://api.tosspayments.com";
     /** 기본 HTTP 연결 타임아웃(5초) */
     public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5);
-    /** 기본 HTTP 읽기 타임아웃(20초) */
-    public static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(20);
+    /** 기본 HTTP 읽기 타임아웃(60초) */
+    public static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(60);
 
     /**
      * 기본값을 보정하고 {@code baseUrl}의 {@code http}/{@code https} 스킴·호스트와

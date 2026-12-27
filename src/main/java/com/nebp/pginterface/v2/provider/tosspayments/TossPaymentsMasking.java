@@ -13,14 +13,15 @@ import java.util.regex.Pattern;
 public final class TossPaymentsMasking {
 
     /**
-     * 토스페이먼츠 빌링키 경로({@code /v1/billing/[MASKED]})와 표준 민감 헤더·JSON/XML 필드를
-     * 모두 마스킹하는 공유 {@link SensitiveDataMasker} 인스턴스입니다.
+     * 토스페이먼츠 빌링키 경로({@code /v1/billing/[MASKED]}), {@code bankAccountNumber} 및
+     * 표준 민감 헤더·JSON/XML 필드를 모두 마스킹하는 공유 {@link SensitiveDataMasker} 인스턴스입니다.
      */
     public static final SensitiveDataMasker MASKER = SensitiveDataMasker.standard()
             .withUriPattern(
                     Pattern.compile("(/v1/billing/)(?!authorizations(?:/|$))([^/?#]+)"),
                     "$1[MASKED]"
-            );
+            )
+            .withSensitiveFields("bankAccountNumber");
 
     /**
      * 상수 제공 유틸리티 클래스의 인스턴스화를 방지하는 private 생성자입니다.

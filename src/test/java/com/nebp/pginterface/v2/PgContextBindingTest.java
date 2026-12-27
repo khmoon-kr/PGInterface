@@ -2,7 +2,8 @@ package com.nebp.pginterface.v2;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsClient;
+import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsBillingClient;
+import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsPaymentClient;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsProperties;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsRestClientConfig;
 import java.time.Duration;
@@ -27,23 +28,25 @@ class PgContextBindingTest {
     private TossPaymentsProperties properties;
 
     /**
-     * {@code secret-key} 프로퍼티 없이도 {@code tossPaymentsRestClient}와
-     * {@code tossPaymentsClient} Bean이 기본 이름으로 등록되고 공통 URL·타임아웃이
-     * 올바르게 바인딩되는지 검증합니다.
+     * {@code secret-key} 프로퍼티 없이도 {@code tossPaymentsRestClient},
+     * {@code tossPaymentsPaymentClient}, {@code tossPaymentsBillingClient} Bean이
+     * 기본 이름으로 등록되고 공통 URL·타임아웃(60초)이 올바르게 바인딩되는지 검증합니다.
      */
     @Test
     void contextRegistersDefaultNamedBeansAndBindsPropertiesWithoutSecretKey() {
         assertThat(context.getBean("tossPaymentsRestClient", RestClient.class)).isNotNull();
-        assertThat(context.getBean("tossPaymentsClient", TossPaymentsClient.class)).isNotNull();
+        assertThat(context.getBean("tossPaymentsPaymentClient", TossPaymentsPaymentClient.class)).isNotNull();
+        assertThat(context.getBean("tossPaymentsBillingClient", TossPaymentsBillingClient.class)).isNotNull();
+        assertThat(context.containsBean("tossPaymentsClient")).isFalse();
 
         assertThat(properties.baseUrl()).isEqualTo("https://api.tosspayments.com");
         assertThat(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
-        assertThat(properties.readTimeout()).isEqualTo(Duration.ofSeconds(20));
+        assertThat(properties.readTimeout()).isEqualTo(Duration.ofSeconds(60));
     }
 
     /**
      * 호스트 앱에 {@code nebp.pg.v2.tosspayments.*} 설정 자체가 전혀 없더라도
-     * {@link TossPaymentsRestClientConfig}와 {@link TossPaymentsProperties}가 기본값으로
+     * {@link TossPaymentsRestClientConfig}와 {@link TossPaymentsProperties}가 기본값(읽기 타임아웃 60초)으로
      * 정상 기동되는지 검증합니다.
      */
     @Test
@@ -57,7 +60,7 @@ class PgContextBindingTest {
                     TossPaymentsProperties bound = runnerContext.getBean(TossPaymentsProperties.class);
                     assertThat(bound.baseUrl()).isEqualTo(TossPaymentsProperties.DEFAULT_BASE_URL);
                     assertThat(bound.connectTimeout()).isEqualTo(TossPaymentsProperties.DEFAULT_CONNECT_TIMEOUT);
-                    assertThat(bound.readTimeout()).isEqualTo(TossPaymentsProperties.DEFAULT_READ_TIMEOUT);
+                    assertThat(bound.readTimeout()).isEqualTo(Duration.ofSeconds(60));
                 });
     }
 }

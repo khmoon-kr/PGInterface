@@ -46,7 +46,8 @@
 @SpringBootApplication
 @Import({
         TossPaymentsRestClientConfig.class,
-        TossPaymentsClient.class
+        TossPaymentsPaymentClient.class,
+        TossPaymentsBillingClient.class
 })
 public class PaymentApplication {
 }
@@ -65,7 +66,7 @@ nebp:
       tosspayments:
         base-url: https://api.tosspayments.com
         connect-timeout: 5s
-        read-timeout: 20s
+        read-timeout: 60s
 ```
 
 - 모든 프로퍼티 클래스(`*Properties`)는 `@DefaultValue` 기본값을 제공하므로 `application.yml` 항목을 생략해도 기본 설정으로 정상 기동됩니다.
@@ -73,7 +74,7 @@ nebp:
 
 ### 2.3 PG별 `RestClient` 격리 원칙
 - `PGInterface`는 전역 `RestClientCustomizer` Bean을 등록하지 않으므로 호스트 앱의 다른 `RestClient` / `WebClient` 설정에 영향을 주지 않습니다.
-- 각 프로바이더는 기본 Spring Bean 이름(`<pg>RestClient`, `<pg>Client`, 예: `tossPaymentsRestClient`, `tossPaymentsClient`)을 사용하며, 여러 PG가 동시에 등록되더라도 `@Qualifier("<pg>RestClient")`로 정확히 구분 주입됩니다.
+- 각 프로바이더는 기본 Spring Bean 이름(`<pg>RestClient`, `<pg>*Client`, 예: `tossPaymentsRestClient`, `tossPaymentsPaymentClient`, `tossPaymentsBillingClient`)을 사용하며, 여러 PG가 동시에 등록되더라도 `@Qualifier("<pg>RestClient")`로 정확히 구분 주입됩니다.
 - 프로바이더 패키지(`v2.provider.<pgA>`) 간 상호 참조도 `PgArchitectureTest`로 차단되어 완전한 격리가 보장됩니다.
 
 ---
@@ -137,8 +138,8 @@ RuntimeException
 
 ```java
 try {
-    // 1. 각 프로바이더 클라이언트 호출 (예: tossPaymentsClient.confirm(...))
-    TossPaymentsPaymentResponse response = tossPaymentsClient.confirm(
+    // 1. 각 프로바이더 클라이언트 호출 (예: tossPaymentsPaymentClient.confirm(...))
+    TossPaymentsPaymentResponse response = tossPaymentsPaymentClient.confirm(
             BasicAuth.of(storeSecretKey),
             new TossPaymentsConfirmRequest(paymentKey, orderId, expectedAmount),
             orderId
@@ -190,18 +191,18 @@ try {
 ## 6. 호스트 애플리케이션 테스트 작성 가이드
 
 ### 6.1 비즈니스 서비스 단위 테스트 (클라이언트 Mocking)
-상위 애플리케이션의 결제 서비스 단위 테스트에서는 `TossPaymentsClient` 등 프로바이더 클라이언트를 `@Mock` / `@MockitoBean`으로 대체하여 원장 검증·예외 분기·대사 적재 로직을 검증합니다.
+상위 애플리케이션의 결제 서비스 단위 테스트에서는 `TossPaymentsPaymentClient` 등 프로바이더 클라이언트를 `@Mock` / `@MockitoBean`으로 대체하여 원장 검증·예외 분기·대사 적재 로직을 검증합니다.
 
 ```java
 @ExtendWith(MockitoExtension.class)
 class PaymentConfirmServiceTest {
 
     @Mock
-    private TossPaymentsClient tossPaymentsClient;
+    private TossPaymentsPaymentClient tossPaymentsPaymentClient;
 
     @Test
     void marksTransactionUnknownWhenTransportExceptionOccurs() {
-        when(tossPaymentsClient.confirm(any(), any(), anyString()))
+        when(tossPaymentsPaymentClient.confirm(any(), any(), anyString()))
                 .thenThrow(new TossPaymentsTransportException("confirm", "Read timed out", null));
 
         // 상위 서비스가 실패(FAILED)가 아닌 미확정(UNKNOWN) 상태로 저장하는지 검증
@@ -213,13 +214,13 @@ class PaymentConfirmServiceTest {
 프로바이더 클라이언트 호출부 및 설정 프로퍼티 바인딩을 검증할 때는 `@RestClientTest`와 `MockRestServiceServer`를 함께 사용할 수 있습니다.
 
 ```java
-@RestClientTest(TossPaymentsClient.class)
+@RestClientTest(TossPaymentsPaymentClient.class)
 @Import(TossPaymentsRestClientConfig.class)
 @ExtendWith(OutputCaptureExtension.class)
 class TossPaymentsIntegrationSliceTest {
 
     @Autowired
-    private TossPaymentsClient client;
+    private TossPaymentsPaymentClient client;
 
     @Autowired
     private MockRestServiceServer server;

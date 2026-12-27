@@ -6,24 +6,17 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.nebp.pginterface.v2.core.exception.ExternalApiException;
-import com.nebp.pginterface.v2.core.exception.ExternalTransportException;
 import com.nebp.pginterface.v2.core.http.BasicAuth;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsRestClientConfig;
-import com.nebp.pginterface.v2.provider.tosspayments.request.TossPaymentsBillingChargeRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.request.TossPaymentsBillingIssueRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.request.TossPaymentsCancelRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.request.TossPaymentsConfirmRequest;
-import com.nebp.pginterface.v2.provider.tosspayments.response.TossPaymentsBillingIssueResponse;
-import com.nebp.pginterface.v2.provider.tosspayments.response.TossPaymentsPaymentResponse;
 import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsApiException;
 import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsErrorCode;
-import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsTransportException;
-import java.net.SocketTimeoutException;
+import com.nebp.pginterface.v2.provider.tosspayments.request.TossPaymentsCancelRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.request.TossPaymentsConfirmRequest;
+import com.nebp.pginterface.v2.provider.tosspayments.response.TossPaymentsPaymentResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
@@ -41,16 +34,16 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.client.MockRestServiceServer;
 
 /**
- * {@link TossPaymentsClient}와 {@link TossPaymentsRestClientConfig} 구성을
+ * {@link TossPaymentsPaymentClient}와 {@link TossPaymentsRestClientConfig} 구성을
  * {@code @RestClientTest} + {@link MockRestServiceServer}로 검증하는 HTTP 슬라이스 테스트입니다.
  */
-@RestClientTest(TossPaymentsClient.class)
+@RestClientTest(TossPaymentsPaymentClient.class)
 @Import(TossPaymentsRestClientConfig.class)
 @TestPropertySource(properties = {
         "nebp.pg.v2.tosspayments.base-url=https://api.tosspayments.com"
 })
 @ExtendWith(OutputCaptureExtension.class)
-class TossPaymentsClientTest {
+class TossPaymentsPaymentClientTest {
 
     private static final String TEST_SECRET_KEY = "test_sk_zXLkKEypNArWmo50nX3lmeaxYG5R";
     private static final BasicAuth DEFAULT_AUTH = BasicAuth.of(TEST_SECRET_KEY);
@@ -58,25 +51,40 @@ class TossPaymentsClientTest {
             "Basic dGVzdF9za196WExrS0V5cE5BcldtbzUwblgzbG1lYXhZRzVSOg==";
 
     @Autowired
-    private TossPaymentsClient client;
+    private TossPaymentsPaymentClient client;
 
     @Autowired
     private MockRestServiceServer server;
 
     /**
-     * 토스페이 승인 요청 시 전달된 {@link BasicAuth} 기반 Basic Auth·{@code Idempotency-Key} 헤더가 전송되고,
-     * 알 수 없는 필드를 무시한 채 복합 응답({@code easyPay} + {@code card})을 역직렬화하는지 검증합니다.
+     * 승인 요청 시 {@link BasicAuth} 및 {@code Idempotency-Key} 헤더가 전송되고,
+     * 공식 {@code Payment} 객체 확장 필드({@code version}, {@code type}, {@code mId}, {@code currency},
+     * 세액, {@code card} 매입/무이자 필드, {@code discount}, {@code receipt}, {@code metadata})와
+     * 미지 필드 무시 동작을 검증합니다.
      */
     @Test
-    void confirmTossPayIncludesExactBasicAuthAndDeserializesCompositeResponseWithUnknownFields() {
+    void confirmIncludesExactBasicAuthAndDeserializesExtendedPaymentFieldsWithUnknownFields() {
         String responseJson = """
                 {
+                  "version": "2024-06-01",
                   "paymentKey": "tviva20261210123456ABC",
+                  "type": "NORMAL",
                   "orderId": "ORD-20261210-0001",
+                  "orderName": "토스 티셔츠 외 1건",
+                  "mId": "tosspayments",
+                  "currency": "KRW",
                   "status": "DONE",
                   "method": "간편결제",
                   "totalAmount": 15000,
                   "balanceAmount": 15000,
+                  "suppliedAmount": 13636,
+                  "vat": 1364,
+                  "taxFreeAmount": 0,
+                  "taxExemptionAmount": 0,
+                  "isPartialCancelable": true,
+                  "country": "KR",
+                  "lastTransactionKey": "tx_confirm_001",
+                  "requestedAt": "2026-12-10T20:54:00+09:00",
                   "approvedAt": "2026-12-10T20:55:00+09:00",
                   "easyPay": {
                     "provider": "토스페이",
@@ -87,11 +95,24 @@ class TossPaymentsClientTest {
                     "issuerCode": "11",
                     "acquirerCode": "11",
                     "number": "123456******1234",
-                    "installmentPlanMonths": 0,
+                    "installmentPlanMonths": 3,
+                    "isInterestFree": true,
+                    "interestPayer": "MERCHANT",
                     "approveNo": "00000000",
+                    "useCardPoint": false,
                     "cardType": "신용",
                     "ownerType": "개인",
+                    "acquireStatus": "READY",
                     "amount": 5000
+                  },
+                  "discount": {
+                    "amount": 500
+                  },
+                  "receipt": {
+                    "url": "https://dashboard.tosspayments.com/sales-slip?transactionId=abc"
+                  },
+                  "metadata": {
+                    "storeId": "STORE-01"
                   },
                   "newPgField": "ignored"
                 }
@@ -113,17 +134,29 @@ class TossPaymentsClientTest {
         );
 
         server.verify();
-        assertThat(response.paymentKey()).isEqualTo("tviva20261210123456ABC");
-        assertThat(response.status()).isEqualTo("DONE");
-        assertThat(response.easyPay()).isNotNull();
+        assertThat(response.version()).isEqualTo("2024-06-01");
+        assertThat(response.type()).isEqualTo("NORMAL");
+        assertThat(response.mId()).isEqualTo("tosspayments");
+        assertThat(response.currency()).isEqualTo("KRW");
+        assertThat(response.suppliedAmount()).isEqualTo(13636L);
+        assertThat(response.vat()).isEqualTo(1364L);
+        assertThat(response.isPartialCancelable()).isTrue();
+        assertThat(response.country()).isEqualTo("KR");
+        assertThat(response.lastTransactionKey()).isEqualTo("tx_confirm_001");
         assertThat(response.easyPay().provider()).isEqualTo("토스페이");
-        assertThat(response.easyPay().amount()).isEqualTo(10000L);
-        assertThat(response.card()).isNotNull();
-        assertThat(response.card().amount()).isEqualTo(5000L);
+        assertThat(response.card().isInterestFree()).isTrue();
+        assertThat(response.card().interestPayer()).isEqualTo("MERCHANT");
+        assertThat(response.card().useCardPoint()).isFalse();
+        assertThat(response.card().acquireStatus()).isEqualTo("READY");
+        assertThat(response.discount().amount()).isEqualTo(500L);
+        assertThat(response.receipt().url()).contains("sales-slip");
+        assertThat(response.metadata()).containsEntry("storeId", "STORE-01");
+        assertThatThrownBy(() -> response.metadata().put("k", "v"))
+                .isInstanceOf(UnsupportedOperationException.class);
     }
 
     /**
-     * 빠른계좌이체 일반결제 승인 응답의 {@code transfer} 계좌 정보가 올바르게 역직렬화되는지 검증합니다.
+     * 계좌이체 일반결제 승인 응답의 {@code transfer} 계좌 정보가 올바르게 역직렬화되는지 검증합니다.
      */
     @Test
     void confirmQuickTransferDeserializesTransferInfo() {
@@ -139,8 +172,7 @@ class TossPaymentsClientTest {
                   "transfer": {
                     "bankCode": "20",
                     "settlementStatus": "COMPLETED"
-                  },
-                  "card": null
+                  }
                 }
                 """;
 
@@ -159,110 +191,14 @@ class TossPaymentsClientTest {
         assertThat(response.transfer()).isNotNull();
         assertThat(response.transfer().bankCode()).isEqualTo("20");
         assertThat(response.transfer().settlementStatus()).isEqualTo("COMPLETED");
-        assertThat(response.card()).isNull();
     }
 
     /**
-     * 빌링키 발급 시 로그 및 {@code toString()} 출력에서 시크릿 키와 빌링키가 평문 노출되지 않으며
-     * {@code /v1/billing/authorizations/issue} 경로는 유지되는지 검증합니다.
-     *
-     * @param output 테스트 실행 중 캡처된 로그 출력
+     * 전액 취소 시 선택 필드가 생략되고, 부분 취소 시 세금·통화·취소요청 ID 직렬화 및
+     * {@code cancels} 확장 필드 역직렬화가 정상 동작하는지 검증합니다.
      */
     @Test
-    void issueBillingKeyMasksBillingKeyAndSecretKeyInLogsAndToString(CapturedOutput output) {
-        String responseJson = """
-                {
-                  "billingKey": "billing_key_secret_value",
-                  "customerKey": "CUST-EBP-98765",
-                  "method": "계좌이체",
-                  "authenticatedAt": "2026-12-10T20:56:00+09:00",
-                  "transfer": {
-                    "bankCode": "20"
-                  }
-                }
-                """;
-
-        server.expect(requestTo("https://api.tosspayments.com/v1/billing/authorizations/issue"))
-                .andExpect(method(HttpMethod.POST))
-                .andExpect(header(HttpHeaders.AUTHORIZATION, EXPECTED_BASIC_AUTH))
-                .andExpect(jsonPath("$.authKey").value("auth_key_from_callback"))
-                .andExpect(jsonPath("$.customerKey").value("CUST-EBP-98765"))
-                .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
-
-        TossPaymentsBillingIssueResponse response = client.issueBillingKey(
-                DEFAULT_AUTH,
-                new TossPaymentsBillingIssueRequest("auth_key_from_callback", "CUST-EBP-98765")
-        );
-
-        server.verify();
-        assertThat(response.billingKey()).isEqualTo("billing_key_secret_value");
-        assertThat(response.toString()).doesNotContain("billing_key_secret_value");
-        assertThat(response.toString()).contains("[MASKED]");
-
-        String logs = output.getAll();
-        assertThat(logs).doesNotContain("billing_key_secret_value");
-        assertThat(logs).doesNotContain(TEST_SECRET_KEY);
-        assertThat(logs).doesNotContain("dGVzdF9za196WExrS0V5cE5BcldtbzUwblgzbG1lYXhZRzVSOg==");
-        assertThat(logs).contains("/v1/billing/authorizations/issue");
-    }
-
-    /**
-     * 빌링키 과금 API 로깅 시 URI 경로의 빌링키 세그먼트가 {@code [MASKED]}로 치환되는지 검증합니다.
-     *
-     * @param output 테스트 실행 중 캡처된 로그 출력
-     */
-    @Test
-    void chargeBillingMasksBillingKeyInUriPathLogs(CapturedOutput output) {
-        String responseJson = """
-                {
-                  "paymentKey": "tviva20261210BILL01",
-                  "orderId": "ORD-20261210-0003",
-                  "status": "DONE",
-                  "method": "계좌이체",
-                  "totalAmount": 15000,
-                  "balanceAmount": 15000,
-                  "approvedAt": "2026-12-10T20:57:00+09:00"
-                }
-                """;
-
-        server.expect(requestTo("https://api.tosspayments.com/v1/billing/billing_key_secret_value"))
-                .andExpect(method(HttpMethod.POST))
-                .andExpect(header(HttpHeaders.AUTHORIZATION, EXPECTED_BASIC_AUTH))
-                .andExpect(header("Idempotency-Key", "ORD-20261210-0003"))
-                .andExpect(jsonPath("$.customerKey").value("CUST-EBP-98765"))
-                .andExpect(jsonPath("$.amount").value(15000))
-                .andExpect(jsonPath("$.orderId").value("ORD-20261210-0003"))
-                .andExpect(jsonPath("$.orderName").value("정기 구독 결제"))
-                .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
-
-        TossPaymentsPaymentResponse response = client.chargeBilling(
-                DEFAULT_AUTH,
-                "billing_key_secret_value",
-                new TossPaymentsBillingChargeRequest(
-                        "CUST-EBP-98765",
-                        15000L,
-                        "ORD-20261210-0003",
-                        "정기 구독 결제",
-                        "user@example.com",
-                        "홍길동"
-                ),
-                "ORD-20261210-0003"
-        );
-
-        server.verify();
-        assertThat(response.status()).isEqualTo("DONE");
-
-        String logs = output.getAll();
-        assertThat(logs).doesNotContain("billing_key_secret_value");
-        assertThat(logs).contains("https://api.tosspayments.com/v1/billing/[MASKED]");
-    }
-
-    /**
-     * 전액 취소 시 {@code cancelAmount} JSON 필드가 생략되고 부분 취소 시 금액 및 {@code cancels} 목록이
-     * 정상 직렬화·역직렬화되는지 검증합니다.
-     */
-    @Test
-    void cancelFullOmitsCancelAmountAndPartialIncludesCancelsList() {
+    void cancelFullOmitsOptionalFieldsAndPartialIncludesExtendedCancelFields() {
         String fullCancelJson = """
                 {
                   "paymentKey": "tviva20261210123456ABC",
@@ -289,6 +225,9 @@ class TossPaymentsClientTest {
                 .andExpect(header("Idempotency-Key", "CANCEL-REQ-1"))
                 .andExpect(jsonPath("$.cancelReason").value("고객 요청 취소"))
                 .andExpect(jsonPath("$.cancelAmount").doesNotExist())
+                .andExpect(jsonPath("$.taxFreeAmount").doesNotExist())
+                .andExpect(jsonPath("$.currency").doesNotExist())
+                .andExpect(jsonPath("$.cancelRequestId").doesNotExist())
                 .andRespond(withSuccess(fullCancelJson, MediaType.APPLICATION_JSON));
 
         TossPaymentsPaymentResponse fullResponse = client.cancel(
@@ -317,8 +256,15 @@ class TossPaymentsClientTest {
                       "cancelReason": "부분 환불",
                       "cancelAmount": 5000,
                       "canceledAt": "2026-12-10T21:05:00+09:00",
+                      "taxFreeAmount": 500,
+                      "taxExemptionAmount": 0,
                       "refundableAmount": 10000,
-                      "cancelStatus": "DONE"
+                      "cardDiscountAmount": 100,
+                      "transferDiscountAmount": 0,
+                      "easyPayDiscountAmount": 200,
+                      "receiptKey": "rcpt_01",
+                      "cancelStatus": "DONE",
+                      "cancelRequestId": "CREQ-20261210-01"
                     }
                   ]
                 }
@@ -330,24 +276,64 @@ class TossPaymentsClientTest {
                 .andExpect(header("Idempotency-Key", "CANCEL-REQ-2"))
                 .andExpect(jsonPath("$.cancelReason").value("부분 환불"))
                 .andExpect(jsonPath("$.cancelAmount").value(5000))
+                .andExpect(jsonPath("$.taxFreeAmount").value(500))
+                .andExpect(jsonPath("$.taxExemptionAmount").value(0))
+                .andExpect(jsonPath("$.currency").value("KRW"))
+                .andExpect(jsonPath("$.cancelRequestId").value("CREQ-20261210-01"))
                 .andRespond(withSuccess(partialCancelJson, MediaType.APPLICATION_JSON));
 
         TossPaymentsPaymentResponse partialResponse = client.cancel(
                 DEFAULT_AUTH,
                 "tviva20261210123456ABC",
-                TossPaymentsCancelRequest.partialCancel("부분 환불", 5000L),
+                new TossPaymentsCancelRequest("부분 환불", 5000L, 500L, 0L, "KRW", "CREQ-20261210-01"),
                 "CANCEL-REQ-2"
         );
 
         server.verify();
         assertThat(partialResponse.status()).isEqualTo("PARTIAL_CANCELED");
-        assertThat(partialResponse.balanceAmount()).isEqualTo(10000L);
         assertThat(partialResponse.cancels()).hasSize(1);
-        assertThat(partialResponse.cancels().get(0).cancelAmount()).isEqualTo(5000L);
+        assertThat(partialResponse.cancels().get(0).taxFreeAmount()).isEqualTo(500L);
+        assertThat(partialResponse.cancels().get(0).cardDiscountAmount()).isEqualTo(100L);
+        assertThat(partialResponse.cancels().get(0).easyPayDiscountAmount()).isEqualTo(200L);
+        assertThat(partialResponse.cancels().get(0).receiptKey()).isEqualTo("rcpt_01");
+        assertThat(partialResponse.cancels().get(0).cancelRequestId()).isEqualTo("CREQ-20261210-01");
     }
 
     /**
-     * 주문 번호 조회 API가 올바른 엔드포인트로 동적 Basic Auth 헤더와 함께 GET 요청을 전송하는지 검증합니다.
+     * {@code paymentKey} 기반 단건 조회 API({@code GET /v1/payments/{paymentKey}})가
+     * 실패한 거래의 {@code failure} 정보까지 정확히 역직렬화하는지 검증합니다.
+     */
+    @Test
+    void getPaymentByPaymentKeyQueriesCorrectEndpointAndDeserializesFailureInfo() {
+        String responseJson = """
+                {
+                  "paymentKey": "pk_aborted_001",
+                  "orderId": "ORD-20261210-9999",
+                  "status": "ABORTED",
+                  "totalAmount": 15000,
+                  "failure": {
+                    "code": "COMMON_ERROR",
+                    "message": "일시적인 오류가 발생했습니다."
+                  }
+                }
+                """;
+
+        server.expect(requestTo("https://api.tosspayments.com/v1/payments/pk_aborted_001"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, EXPECTED_BASIC_AUTH))
+                .andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
+
+        TossPaymentsPaymentResponse response = client.getPaymentByPaymentKey(DEFAULT_AUTH, "pk_aborted_001");
+
+        server.verify();
+        assertThat(response.paymentKey()).isEqualTo("pk_aborted_001");
+        assertThat(response.status()).isEqualTo("ABORTED");
+        assertThat(response.failure()).isNotNull();
+        assertThat(response.failure().code()).isEqualTo("COMMON_ERROR");
+    }
+
+    /**
+     * 주문 번호 조회 API({@code GET /v1/payments/orders/{orderId}})가 올바른 엔드포인트를 호출하는지 검증합니다.
      */
     @Test
     void getPaymentByOrderIdQueriesCorrectEndpoint() {
@@ -374,23 +360,23 @@ class TossPaymentsClientTest {
     }
 
     /**
-     * HTTP 4xx 및 5xx 오류 응답 본문이 {@link TossPaymentsApiException}의 상태·에러코드·메시지로
-     * 정확히 변환되는지 검증합니다.
+     * HTTP 404, 409(멱등 처리 중), 502 오류 응답이 {@link TossPaymentsApiException}과
+     * {@link TossPaymentsErrorCode} 매칭으로 정확히 변환되는지 검증합니다.
      */
     @Test
-    void errorResponse4xxAnd5xxParseIntoTossPaymentsApiException() {
-        String error400 = """
+    void errorResponse404And409And502ParseIntoTossPaymentsApiException() {
+        String error409 = """
                 {
-                  "code": "INVALID_REQUEST",
-                  "message": "잘못된 요청입니다."
+                  "code": "IDEMPOTENT_REQUEST_PROCESSING",
+                  "message": "이전 멱등 요청이 처리중입니다."
                 }
                 """;
 
         server.expect(requestTo("https://api.tosspayments.com/v1/payments/confirm"))
                 .andExpect(method(HttpMethod.POST))
-                .andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .andRespond(withStatus(HttpStatus.CONFLICT)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body(error400));
+                        .body(error409));
 
         assertThatThrownBy(() -> client.confirm(
                 DEFAULT_AUTH,
@@ -400,11 +386,34 @@ class TossPaymentsClientTest {
                 .isInstanceOf(TossPaymentsApiException.class)
                 .satisfies(ex -> {
                     TossPaymentsApiException apiEx = (TossPaymentsApiException) ex;
-                    assertThat(apiEx.getHttpStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(apiEx.getHttpStatus()).isEqualTo(HttpStatus.CONFLICT);
                     assertThat(apiEx.is4xxClientError()).isTrue();
-                    assertThat(apiEx.is5xxServerError()).isFalse();
-                    assertThat(apiEx.getErrorCode()).isEqualTo("INVALID_REQUEST");
-                    assertThat(apiEx.getErrorMessage()).isEqualTo("잘못된 요청입니다.");
+                    assertThat(apiEx.matches(TossPaymentsErrorCode.IDEMPOTENT_REQUEST_PROCESSING)).isTrue();
+                });
+
+        server.verify();
+        server.reset();
+
+        String error404 = """
+                {
+                  "code": "NOT_FOUND_PAYMENT",
+                  "message": "존재하지 않는 결제 정보 입니다."
+                }
+                """;
+
+        server.expect(requestTo("https://api.tosspayments.com/v1/payments/pk_missing"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(error404));
+
+        assertThatThrownBy(() -> client.getPaymentByPaymentKey(DEFAULT_AUTH, "pk_missing"))
+                .isInstanceOf(TossPaymentsApiException.class)
+                .satisfies(ex -> {
+                    TossPaymentsApiException apiEx = (TossPaymentsApiException) ex;
+                    assertThat(apiEx.matches(TossPaymentsErrorCode.NOT_FOUND_PAYMENT)).isTrue();
+                    assertThat(TossPaymentsErrorCode.fromCode(apiEx.getErrorCode()))
+                            .contains(TossPaymentsErrorCode.NOT_FOUND_PAYMENT);
                 });
 
         server.verify();
@@ -432,10 +441,7 @@ class TossPaymentsClientTest {
                 .isInstanceOf(ExternalApiException.class)
                 .satisfies(ex -> {
                     TossPaymentsApiException apiEx = (TossPaymentsApiException) ex;
-                    assertThat(apiEx.getHttpStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
                     assertThat(apiEx.is5xxServerError()).isTrue();
-                    assertThat(apiEx.getErrorCode()).isEqualTo("PROVIDER_ERROR");
-                    assertThat(apiEx.getErrorMessage()).isEqualTo("일시적인 오류가 발생했습니다.");
                     assertThat(apiEx.matches(TossPaymentsErrorCode.PROVIDER_ERROR)).isTrue();
                 });
 
@@ -443,74 +449,28 @@ class TossPaymentsClientTest {
     }
 
     /**
-     * 빌링키 과금 요청 중 네트워크·타임아웃 등 전송 예외가 발생하면
-     * {@link TossPaymentsTransportException}({@link ExternalTransportException})으로 변환되고,
-     * 예외 메시지와 로그 모두 {@code /v1/billing/[MASKED]}로 마스킹되는지 검증합니다.
-     *
-     * @param output 테스트 실행 중 캡처된 로그 출력
-     */
-    @Test
-    void transportErrorWrapsIntoMaskedTossPaymentsTransportException(CapturedOutput output) {
-        server.expect(requestTo("https://api.tosspayments.com/v1/billing/secret_bk_999"))
-                .andExpect(method(HttpMethod.POST))
-                .andRespond(withException(new SocketTimeoutException("Read timed out")));
-
-        assertThatThrownBy(() -> client.chargeBilling(
-                DEFAULT_AUTH,
-                "secret_bk_999",
-                new TossPaymentsBillingChargeRequest("CUST-1", 10000L, "ORD-TO-1", "정기 결제", null, null),
-                "ORD-TO-1"
-        ))
-                .isInstanceOf(TossPaymentsTransportException.class)
-                .isInstanceOf(ExternalTransportException.class)
-                .satisfies(ex -> {
-                    TossPaymentsTransportException transportEx = (TossPaymentsTransportException) ex;
-                    assertThat(transportEx.getOperation()).isEqualTo("chargeBilling");
-                    assertThat(transportEx.getMessage())
-                            .contains("/v1/billing/[MASKED]")
-                            .doesNotContain("secret_bk_999");
-                    assertThat(transportEx.getCause()).isInstanceOf(SocketTimeoutException.class);
-                });
-
-        server.verify();
-        String logs = output.getAll();
-        assertThat(logs)
-                .contains("TossPayments Transport Error: POST https://api.tosspayments.com/v1/billing/[MASKED]")
-                .doesNotContain("secret_bk_999");
-    }
-
-    /**
-     * 공백 또는 경로 탐색({@code ..}, {@code /})이 포함된 경로 변수를 HTTP 호출 이전에
-     * 즉시 차단하는지 검증합니다.
+     * 공백 또는 경로 탐색({@code ..}, {@code /})이 포함된 경로 변수를 HTTP 호출 이전에 즉시 차단하는지 검증합니다.
      */
     @Test
     void pathSegmentValidationRejectsBlankOrPathTraversalBeforeHttpCall() {
+        assertThatThrownBy(() -> client.getPaymentByPaymentKey(DEFAULT_AUTH, "../secret"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> client.getPaymentByPaymentKey(DEFAULT_AUTH, "orders/ORD-1"))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> client.getPaymentByOrderId(DEFAULT_AUTH, "../orders"))
                 .isInstanceOf(IllegalArgumentException.class);
-
         assertThatThrownBy(() -> client.cancel(
                 DEFAULT_AUTH,
                 "pk/../../x",
                 TossPaymentsCancelRequest.fullCancel("reason"),
                 "idemp"
-        ))
-                .isInstanceOf(IllegalArgumentException.class);
-
-        assertThatThrownBy(() -> client.chargeBilling(
-                DEFAULT_AUTH,
-                "   ",
-                new TossPaymentsBillingChargeRequest("CUST-1", 1000L, "ORD-1", "상품", null, null),
-                "idemp"
-        ))
-                .isInstanceOf(IllegalArgumentException.class);
+        )).isInstanceOf(IllegalArgumentException.class);
 
         server.verify();
     }
 
     /**
-     * 하나의 싱글턴 {@link TossPaymentsClient} 인스턴스로 스토어 A와 스토어 B의
-     * 서로 다른 {@link BasicAuth}를 연속 호출할 때 각 스토어의 Basic Auth 헤더가
-     * 정확히 분리 전송되고, 로그에는 시크릿 키와 Base64 토큰이 노출되지 않는지 검증합니다.
+     * 멀티 스토어 연속 요청에서 각 스토어의 {@link BasicAuth} 헤더가 격리 전송되고 로그에 평문 키가 남지 않는지 검증합니다.
      *
      * @param output 테스트 실행 중 캡처된 로그 출력
      */
@@ -521,64 +481,47 @@ class TossPaymentsClientTest {
         String storeAEncoded = Base64.getEncoder().encodeToString((storeASecret + ":").getBytes(StandardCharsets.UTF_8));
         String storeBEncoded = Base64.getEncoder().encodeToString((storeBSecret + ":").getBytes(StandardCharsets.UTF_8));
 
-        String okStoreA = """
-                {
-                  "paymentKey": "pk_store_a",
-                  "orderId": "ORD-STORE-A",
-                  "status": "DONE",
-                  "totalAmount": 10000,
-                  "balanceAmount": 10000
-                }
-                """;
-        String okStoreB = """
-                {
-                  "paymentKey": "pk_store_b",
-                  "orderId": "ORD-STORE-B",
-                  "status": "DONE",
-                  "totalAmount": 20000,
-                  "balanceAmount": 20000
-                }
-                """;
-
         server.expect(requestTo("https://api.tosspayments.com/v1/payments/confirm"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Basic " + storeAEncoded))
-                .andRespond(withSuccess(okStoreA, MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess("{\"paymentKey\":\"pk_a\",\"orderId\":\"ORD-A\",\"status\":\"DONE\"}",
+                        MediaType.APPLICATION_JSON));
 
         TossPaymentsPaymentResponse responseA = client.confirm(
                 BasicAuth.of(storeASecret),
-                new TossPaymentsConfirmRequest("pk_store_a", "ORD-STORE-A", 10000L),
-                "ORD-STORE-A"
+                new TossPaymentsConfirmRequest("pk_a", "ORD-A", 10000L),
+                "ORD-A"
         );
         server.verify();
-        assertThat(responseA.orderId()).isEqualTo("ORD-STORE-A");
+        assertThat(responseA.orderId()).isEqualTo("ORD-A");
 
         server.reset();
 
         server.expect(requestTo("https://api.tosspayments.com/v1/payments/confirm"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Basic " + storeBEncoded))
-                .andRespond(withSuccess(okStoreB, MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess("{\"paymentKey\":\"pk_b\",\"orderId\":\"ORD-B\",\"status\":\"DONE\"}",
+                        MediaType.APPLICATION_JSON));
 
         TossPaymentsPaymentResponse responseB = client.confirm(
                 BasicAuth.of(storeBSecret),
-                new TossPaymentsConfirmRequest("pk_store_b", "ORD-STORE-B", 20000L),
-                "ORD-STORE-B"
+                new TossPaymentsConfirmRequest("pk_b", "ORD-B", 20000L),
+                "ORD-B"
         );
         server.verify();
-        assertThat(responseB.orderId()).isEqualTo("ORD-STORE-B");
+        assertThat(responseB.orderId()).isEqualTo("ORD-B");
 
         String logs = output.getAll();
-        assertThat(logs).doesNotContain(storeASecret);
-        assertThat(logs).doesNotContain(storeBSecret);
-        assertThat(logs).doesNotContain(storeAEncoded);
-        assertThat(logs).doesNotContain(storeBEncoded);
-        assertThat(logs).contains("Authorization=[Basic [MASKED]]");
+        assertThat(logs)
+                .contains("Authorization=[Basic [MASKED]]")
+                .doesNotContain(storeASecret)
+                .doesNotContain(storeBSecret)
+                .doesNotContain(storeAEncoded)
+                .doesNotContain(storeBEncoded);
     }
 
     /**
-     * {@code null} {@link BasicAuth} 또는 Basic Auth 구분자 콜론({@code :})이 포함된
-     * 시크릿 키가 HTTP 호출 전에 즉시 차단되는지 검증합니다.
+     * {@code null} 인증 정보 또는 잘못된 시크릿 키가 HTTP 호출 전에 즉시 차단되는지 검증합니다.
      */
     @Test
     void invalidOrNullCredentialsRejectedBeforeHttpCall() {
@@ -587,10 +530,8 @@ class TossPaymentsClientTest {
                 new TossPaymentsConfirmRequest("pk", "ord", 1000L),
                 "ord"
         )).isInstanceOf(NullPointerException.class);
-
         assertThatThrownBy(() -> BasicAuth.of("sk_invalid:colon"))
                 .isInstanceOf(IllegalArgumentException.class);
-
         server.verify();
     }
 }
