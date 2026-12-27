@@ -10,7 +10,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 [PGInterface (v2.core + v2.provider.*)]   ← 1:1 PG API 호출, 동적 인증 헤더, 마스킹 로깅, API/전송 예외
                  │
                  ▼
-[외부 PG사 REST/XML API]                  ← TossPayments, Worldpay Access, Worldpay WPG, (확장 PG: Checkout.com, Omise, Stripe 등)
+[외부 PG사 REST/XML API]                  ← TossPayments, Worldpay Access, Worldpay WPG, Checkout.com, (확장 PG: Omise, Stripe 등)
 ```
 
 - **HTTP 클라이언트 단일화**: **Spring `RestClient` 전용**(`RestTemplate`, `WebClient`, `FeignClient` 미사용)
@@ -28,6 +28,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 | [**토스페이먼츠 프로바이더 가이드**](./docs/providers/tosspayments.md) | 토스페이먼츠 연동 개발자 | `TossPaymentsPaymentClient` · `TossPaymentsBillingClient` 2분할 Bean·프로퍼티(`read-timeout: 60s`), 7개 API 상세 매핑, 호출 예제, `TossPaymentsErrorCode` 대응 표 |
 | [**월드페이 엑세스 프로바이더 가이드**](./docs/providers/worldpay-access.md) | Worldpay Access 연동 개발자 | `WP-Api-Version: 2024-06-01`, `WorldpayAccessPaymentClient` · `WorldpayAccessManagementClient` 2분할, Integrated 3DS(DDC·Challenge) 및 HATEOAS `_links`/`_actions` 원문 `URI` 호출 예제 |
 | [**월드페이 WPG 프로바이더 가이드**](./docs/providers/worldpay-wpg.md) | Worldpay WPG 연동 개발자 | XML Direct(`paymentService` v1.4), XXE 차단 내부 코덱 + 외부 불변 `record`, `WorldpayWpgPaymentClient` · `WorldpayWpgModificationClient` 2분할, 3DS Flex `Cookie` 세션 및 HTTP 200 `<error>` 처리 |
+| [**체크아웃닷컴 프로바이더 가이드**](./docs/providers/checkoutcom.md) | Checkout.com 연동 개발자 | `CheckoutComSessionClient`(Flow 세션 생성·제출·완료) · `CheckoutComPaymentClient`(승인·MIT·조회·액션·매입·취소·환불) 2분할, `BearerAuth`, `Cko-Idempotency-Key`, 스토어별 동적 서브도메인 `withBaseUrl` |
 | [**신규 PG 프로바이더 확장 가이드**](./docs/provider-extension-guide.md) | 신규 PG(`MavewayPay` 등) 추가 개발자 | 표준 디렉터리 구조, `<Pg><Action>Request`/`Response` 네이밍, 5단계 클라이언트 구현 템플릿, **신규 PG 추가 10대 병합 체크리스트 및 PR 점검표 템플릿** |
 | [**개발 및 코드 리뷰 규칙 (AGENTS.md)**](./AGENTS.md) | 라이브러리 기여자·리뷰어 | 설계·보안·Javadoc·복잡도 규칙, **공통 12대 병합 체크리스트 & 신규 PG 추가 10대 병합 체크리스트** |
 
@@ -44,6 +45,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 - **`tosspayments`**: `TossPaymentsMasking`, `TossPaymentsProperties`, `TossPaymentsRestClientConfig`, `TossPaymentsPaymentClient` (`confirm`, `cancel`, `getPaymentByPaymentKey`, `getPaymentByOrderId`), `TossPaymentsBillingClient` (`issueBillingKey`, `chargeBilling`, `deleteBillingKey`), `request`·`response`·`model` 불변 `record`, `TossPaymentsApiException` / `TossPaymentsTransportException` / `TossPaymentsErrorCode`
 - **`worldpayaccess`**: `WorldpayAccessMasking`, `WorldpayAccessProperties` (`WP-Api-Version: 2024-06-01`), `WorldpayAccessRestClientConfig`, `WorldpayAccessPaymentClient` (`createPayment`, `supply3dsDeviceData`, `complete3dsChallenge`), `WorldpayAccessManagementClient` (`queryPayment`, `settle`, `partialSettle`, `cancel`, `partialCancel`, `refund`, `partialRefund`, `reverse`, `incrementalAuthorize`), `request`·`response`·`model` 불변 `record`, `WorldpayAccessApiException` / `WorldpayAccessTransportException` / `WorldpayAccessErrorCode`
 - **`worldpaywpg`**: `WorldpayWpgMasking`, `WorldpayWpgProperties`, `WorldpayWpgRestClientConfig` (`text/xml; charset=UTF-8`), `WorldpayWpgPaymentClient` (`authorize`, `completeThreeDs`), `WorldpayWpgModificationClient` (`capture`, `cancel`, `refund`, `cancelOrRefund`, `inquireOrder`), XXE 차단 내부 XML 코덱 + 외부 `request`·`response`·`model` 불변 `record`, `WorldpayWpgApiException` / `WorldpayWpgTransportException` / `WorldpayWpgErrorCode`
+- **`checkoutcom`**: `CheckoutComMasking`, `CheckoutComProperties` (테넌트 서브도메인 URL 빌더 포함), `CheckoutComRestClientConfig`, `CheckoutComSessionClient` (`createSession`, `submitSession`, `completeSession`), `CheckoutComPaymentClient` (`requestPayment`, `getPayment`, `getPaymentActions`, `capturePayment`, `voidPayment`, `refundPayment`), `request`·`response`·`model` 불변 `record`, `CheckoutComApiException` / `CheckoutComTransportException` / `CheckoutComErrorCode`
 
 ---
 

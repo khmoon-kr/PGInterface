@@ -2,6 +2,10 @@ package com.nebp.pginterface.v2;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nebp.pginterface.v2.provider.checkoutcom.client.CheckoutComPaymentClient;
+import com.nebp.pginterface.v2.provider.checkoutcom.client.CheckoutComSessionClient;
+import com.nebp.pginterface.v2.provider.checkoutcom.config.CheckoutComProperties;
+import com.nebp.pginterface.v2.provider.checkoutcom.config.CheckoutComRestClientConfig;
 import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsBillingClient;
 import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsPaymentClient;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsProperties;
@@ -41,6 +45,9 @@ class PgContextBindingTest {
     @Autowired
     private WorldpayWpgProperties worldpayWpgProperties;
 
+    @Autowired
+    private CheckoutComProperties checkoutComProperties;
+
     /**
      * 고정 인증 키 프로퍼티 없이도 각 프로바이더의 {@link RestClient} 및 클라이언트 Bean이
      * 기본 이름으로 등록되고 공통 URL·버전·타임아웃이 올바르게 바인딩되는지 검증합니다.
@@ -72,6 +79,14 @@ class PgContextBindingTest {
         assertThat(worldpayWpgProperties.baseUrl()).isEqualTo(WorldpayWpgProperties.DEFAULT_BASE_URL);
         assertThat(worldpayWpgProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(worldpayWpgProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
+
+        assertThat(context.getBean("checkoutComRestClient", RestClient.class)).isNotNull();
+        assertThat(context.getBean("checkoutComSessionClient", CheckoutComSessionClient.class)).isNotNull();
+        assertThat(context.getBean("checkoutComPaymentClient", CheckoutComPaymentClient.class)).isNotNull();
+
+        assertThat(checkoutComProperties.baseUrl()).isEqualTo(CheckoutComProperties.DEFAULT_BASE_URL);
+        assertThat(checkoutComProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(checkoutComProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
     }
 
     /**
@@ -132,6 +147,26 @@ class PgContextBindingTest {
                     assertThat(bound.baseUrl()).isEqualTo(WorldpayWpgProperties.DEFAULT_BASE_URL);
                     assertThat(bound.connectTimeout()).isEqualTo(WorldpayWpgProperties.DEFAULT_CONNECT_TIMEOUT);
                     assertThat(bound.readTimeout()).isEqualTo(WorldpayWpgProperties.DEFAULT_READ_TIMEOUT);
+                });
+    }
+
+    /**
+     * 호스트 앱에 {@code nebp.pg.v2.checkoutcom.*} 설정이 전혀 없더라도
+     * {@link CheckoutComRestClientConfig}와 {@link CheckoutComProperties}가 기본값
+     * ({@code https://api.checkout.com}, 5초/30초)으로 정상 기동되는지 검증합니다.
+     */
+    @Test
+    void checkoutComRestClientConfigStartsWithoutAnyCheckoutComYamlProperties() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(CheckoutComRestClientConfig.class)
+                .run(runnerContext -> {
+                    assertThat(runnerContext).hasNotFailed();
+                    assertThat(runnerContext).hasSingleBean(RestClient.class);
+                    assertThat(runnerContext).hasBean("checkoutComRestClient");
+                    CheckoutComProperties bound = runnerContext.getBean(CheckoutComProperties.class);
+                    assertThat(bound.baseUrl()).isEqualTo(CheckoutComProperties.DEFAULT_BASE_URL);
+                    assertThat(bound.connectTimeout()).isEqualTo(CheckoutComProperties.DEFAULT_CONNECT_TIMEOUT);
+                    assertThat(bound.readTimeout()).isEqualTo(CheckoutComProperties.DEFAULT_READ_TIMEOUT);
                 });
     }
 }
