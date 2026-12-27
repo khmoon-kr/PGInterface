@@ -6,6 +6,10 @@ import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsBillingC
 import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsPaymentClient;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsProperties;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsRestClientConfig;
+import com.nebp.pginterface.v2.provider.worldpayaccess.client.WorldpayAccessManagementClient;
+import com.nebp.pginterface.v2.provider.worldpayaccess.client.WorldpayAccessPaymentClient;
+import com.nebp.pginterface.v2.provider.worldpayaccess.config.WorldpayAccessProperties;
+import com.nebp.pginterface.v2.provider.worldpayaccess.config.WorldpayAccessRestClientConfig;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,10 +31,12 @@ class PgContextBindingTest {
     @Autowired
     private TossPaymentsProperties properties;
 
+    @Autowired
+    private WorldpayAccessProperties worldpayAccessProperties;
+
     /**
-     * {@code secret-key} 프로퍼티 없이도 {@code tossPaymentsRestClient},
-     * {@code tossPaymentsPaymentClient}, {@code tossPaymentsBillingClient} Bean이
-     * 기본 이름으로 등록되고 공통 URL·타임아웃(60초)이 올바르게 바인딩되는지 검증합니다.
+     * 고정 인증 키 프로퍼티 없이도 각 프로바이더의 {@link RestClient} 및 클라이언트 Bean이
+     * 기본 이름으로 등록되고 공통 URL·버전·타임아웃이 올바르게 바인딩되는지 검증합니다.
      */
     @Test
     void contextRegistersDefaultNamedBeansAndBindsPropertiesWithoutSecretKey() {
@@ -42,6 +48,15 @@ class PgContextBindingTest {
         assertThat(properties.baseUrl()).isEqualTo("https://api.tosspayments.com");
         assertThat(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(properties.readTimeout()).isEqualTo(Duration.ofSeconds(60));
+
+        assertThat(context.getBean("worldpayAccessRestClient", RestClient.class)).isNotNull();
+        assertThat(context.getBean("worldpayAccessPaymentClient", WorldpayAccessPaymentClient.class)).isNotNull();
+        assertThat(context.getBean("worldpayAccessManagementClient", WorldpayAccessManagementClient.class)).isNotNull();
+
+        assertThat(worldpayAccessProperties.baseUrl()).isEqualTo(WorldpayAccessProperties.DEFAULT_BASE_URL);
+        assertThat(worldpayAccessProperties.apiVersion()).isEqualTo(WorldpayAccessProperties.DEFAULT_API_VERSION);
+        assertThat(worldpayAccessProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(worldpayAccessProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
     }
 
     /**
@@ -61,6 +76,27 @@ class PgContextBindingTest {
                     assertThat(bound.baseUrl()).isEqualTo(TossPaymentsProperties.DEFAULT_BASE_URL);
                     assertThat(bound.connectTimeout()).isEqualTo(TossPaymentsProperties.DEFAULT_CONNECT_TIMEOUT);
                     assertThat(bound.readTimeout()).isEqualTo(Duration.ofSeconds(60));
+                });
+    }
+
+    /**
+     * 호스트 앱에 {@code nebp.pg.v2.worldpayaccess.*} 설정이 전혀 없더라도
+     * {@link WorldpayAccessRestClientConfig}와 {@link WorldpayAccessProperties}가 기본값
+     * ({@code https://access.worldpay.com}, {@code 2024-06-01}, 5초/30초)으로 정상 기동되는지 검증합니다.
+     */
+    @Test
+    void worldpayAccessRestClientConfigStartsWithoutAnyWorldpayAccessYamlProperties() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(WorldpayAccessRestClientConfig.class)
+                .run(runnerContext -> {
+                    assertThat(runnerContext).hasNotFailed();
+                    assertThat(runnerContext).hasSingleBean(RestClient.class);
+                    assertThat(runnerContext).hasBean("worldpayAccessRestClient");
+                    WorldpayAccessProperties bound = runnerContext.getBean(WorldpayAccessProperties.class);
+                    assertThat(bound.baseUrl()).isEqualTo(WorldpayAccessProperties.DEFAULT_BASE_URL);
+                    assertThat(bound.apiVersion()).isEqualTo("2024-06-01");
+                    assertThat(bound.connectTimeout()).isEqualTo(WorldpayAccessProperties.DEFAULT_CONNECT_TIMEOUT);
+                    assertThat(bound.readTimeout()).isEqualTo(WorldpayAccessProperties.DEFAULT_READ_TIMEOUT);
                 });
     }
 }
