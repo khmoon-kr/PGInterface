@@ -1,8 +1,7 @@
 package com.nebp.pginterface.v2.provider.tosspayments.config;
 
-import java.net.URI;
+import com.nebp.pginterface.v2.core.http.RestClientOptions;
 import java.time.Duration;
-import java.util.Locale;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -32,7 +31,7 @@ public record TossPaymentsProperties(
     public static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(20);
 
     /**
-     * 기본값을 보정하고 {@code baseUrl}의 {@code http}/{@code https} 스킴과
+     * 기본값을 보정하고 {@code baseUrl}의 {@code http}/{@code https} 스킴·호스트와
      * {@code connectTimeout}/{@code readTimeout}의 양수 여부를 검증합니다.
      */
     public TossPaymentsProperties {
@@ -42,19 +41,14 @@ public record TossPaymentsProperties(
     }
 
     /**
-     * 기본 URL이 비어 있으면 운영 기본 URL을 반환하고 {@code http}/{@code https} 스킴을 검증합니다.
+     * 기본 URL이 비어 있으면 운영 기본 URL을 반환하고 {@code http}/{@code https} 스킴과 호스트를 검증합니다.
      *
      * @param rawBaseUrl 입력된 기본 URL
      * @return 검증된 기본 URL 문자열
      */
     private static String validateBaseUrl(String rawBaseUrl) {
         String candidate = (rawBaseUrl == null || rawBaseUrl.isBlank()) ? DEFAULT_BASE_URL : rawBaseUrl;
-        String scheme = URI.create(candidate).getScheme();
-        String lower = scheme != null ? scheme.toLowerCase(Locale.ROOT) : "";
-        if (!"http".equals(lower) && !"https".equals(lower)) {
-            throw new IllegalArgumentException("TossPayments baseUrl must use http or https scheme: " + candidate);
-        }
-        return candidate;
+        return RestClientOptions.validateBaseUrl(candidate);
     }
 
     /**

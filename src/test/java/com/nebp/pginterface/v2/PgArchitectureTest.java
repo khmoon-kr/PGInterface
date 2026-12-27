@@ -6,6 +6,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
@@ -168,6 +169,15 @@ class PgArchitectureTest {
                     .orShould().haveSimpleNameStartingWith("Provider");
 
     /**
+     * 각 PG 공급사 패키지({@code v2.provider.<pgA>..})가 다른 공급사 패키지
+     * ({@code v2.provider.<pgB>..})를 직접 참조하지 않고 완전히 격리되어 있는지 검증합니다.
+     */
+    @ArchTest
+    static final ArchRule providersMustNotDependOnOtherProviders =
+            classes().that().resideInAPackage("com.nebp.pginterface.v2.provider.*..")
+                    .should(notDependOnOtherProviders());
+
+    /**
      * 중첩 클래스, 합성 클래스 및 {@code package-info}를 제외한 최상위 소스 타입만 선별하는
      * 조건자를 반환합니다.
      *
@@ -313,5 +323,52 @@ class PgArchitectureTest {
                 }
             }
         };
+    }
+
+    /**
+     * 한 PG 공급사 패키지의 클래스가 다른 PG 공급사 패키지의 클래스에 직접 의존하지 않도록
+     * 검사하는 ArchUnit 조건을 생성합니다.
+     *
+     * @return 프로바이더 간 상호 의존 금지 검증 조건
+     */
+    private static ArchCondition<JavaClass> notDependOnOtherProviders() {
+        return new ArchCondition<>("not depend on classes from another provider package") {
+            @Override
+            public void check(JavaClass item, ConditionEvents events) {
+                String sourceProvider = extractProviderName(item.getPackageName());
+                if (sourceProvider == null) {
+                    return;
+                }
+                for (Dependency dependency : item.getDirectDependenciesFromSelf()) {
+                    String targetProvider = extractProviderName(dependency.getTargetClass().getPackageName());
+                    if (targetProvider != null && !sourceProvider.equals(targetProvider)) {
+                        events.add(SimpleConditionEvent.violated(
+                                item,
+                                item.getName() + " (" + sourceProvider + ") must not depend on "
+                                        + dependency.getTargetClass().getName() + " (" + targetProvider + ")"
+                        ));
+                    }
+                }
+            }
+        };
+    }
+
+    /**
+     * 패키지명에서 {@code com.nebp.pginterface.v2.provider.} 직후의 단일 공급사 식별자명을 추출합니다.
+     *
+     * @param packageName 검사할 패키지 전체 이름
+     * @return 공급사 식별자명(공급사 하위 패키지가 아니면 {@code null})
+     */
+    private static String extractProviderName(String packageName) {
+        String prefix = "com.nebp.pginterface.v2.provider.";
+        if (packageName == null || !packageName.startsWith(prefix)) {
+            return null;
+        }
+        String remainder = packageName.substring(prefix.length());
+        if (remainder.isEmpty()) {
+            return null;
+        }
+        int dotIndex = remainder.indexOf('.');
+        return (dotIndex >= 0) ? remainder.substring(0, dotIndex) : remainder;
     }
 }
