@@ -6,6 +6,10 @@ import com.nebp.pginterface.v2.provider.checkoutcom.client.CheckoutComPaymentCli
 import com.nebp.pginterface.v2.provider.checkoutcom.client.CheckoutComSessionClient;
 import com.nebp.pginterface.v2.provider.checkoutcom.config.CheckoutComProperties;
 import com.nebp.pginterface.v2.provider.checkoutcom.config.CheckoutComRestClientConfig;
+import com.nebp.pginterface.v2.provider.omise.client.OmiseChargeClient;
+import com.nebp.pginterface.v2.provider.omise.client.OmiseCustomerClient;
+import com.nebp.pginterface.v2.provider.omise.config.OmiseProperties;
+import com.nebp.pginterface.v2.provider.omise.config.OmiseRestClientConfig;
 import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsBillingClient;
 import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsPaymentClient;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsProperties;
@@ -48,6 +52,9 @@ class PgContextBindingTest {
     @Autowired
     private CheckoutComProperties checkoutComProperties;
 
+    @Autowired
+    private OmiseProperties omiseProperties;
+
     /**
      * 고정 인증 키 프로퍼티 없이도 각 프로바이더의 {@link RestClient} 및 클라이언트 Bean이
      * 기본 이름으로 등록되고 공통 URL·버전·타임아웃이 올바르게 바인딩되는지 검증합니다.
@@ -87,6 +94,15 @@ class PgContextBindingTest {
         assertThat(checkoutComProperties.baseUrl()).isEqualTo(CheckoutComProperties.DEFAULT_BASE_URL);
         assertThat(checkoutComProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(checkoutComProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
+
+        assertThat(context.getBean("omiseRestClient", RestClient.class)).isNotNull();
+        assertThat(context.getBean("omiseChargeClient", OmiseChargeClient.class)).isNotNull();
+        assertThat(context.getBean("omiseCustomerClient", OmiseCustomerClient.class)).isNotNull();
+
+        assertThat(omiseProperties.baseUrl()).isEqualTo(OmiseProperties.DEFAULT_BASE_URL);
+        assertThat(omiseProperties.apiVersion()).isEqualTo(OmiseProperties.DEFAULT_API_VERSION);
+        assertThat(omiseProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(omiseProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
     }
 
     /**
@@ -167,6 +183,27 @@ class PgContextBindingTest {
                     assertThat(bound.baseUrl()).isEqualTo(CheckoutComProperties.DEFAULT_BASE_URL);
                     assertThat(bound.connectTimeout()).isEqualTo(CheckoutComProperties.DEFAULT_CONNECT_TIMEOUT);
                     assertThat(bound.readTimeout()).isEqualTo(CheckoutComProperties.DEFAULT_READ_TIMEOUT);
+                });
+    }
+
+    /**
+     * 호스트 앱에 {@code nebp.pg.v2.omise.*} 설정이 전혀 없더라도
+     * {@link OmiseRestClientConfig}와 {@link OmiseProperties}가 기본값
+     * ({@code https://api.omise.co}, {@code 2019-05-29}, 5초/30초)으로 정상 기동되는지 검증합니다.
+     */
+    @Test
+    void omiseRestClientConfigStartsWithoutAnyOmiseYamlProperties() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(OmiseRestClientConfig.class)
+                .run(runnerContext -> {
+                    assertThat(runnerContext).hasNotFailed();
+                    assertThat(runnerContext).hasSingleBean(RestClient.class);
+                    assertThat(runnerContext).hasBean("omiseRestClient");
+                    OmiseProperties bound = runnerContext.getBean(OmiseProperties.class);
+                    assertThat(bound.baseUrl()).isEqualTo(OmiseProperties.DEFAULT_BASE_URL);
+                    assertThat(bound.apiVersion()).isEqualTo("2019-05-29");
+                    assertThat(bound.connectTimeout()).isEqualTo(OmiseProperties.DEFAULT_CONNECT_TIMEOUT);
+                    assertThat(bound.readTimeout()).isEqualTo(OmiseProperties.DEFAULT_READ_TIMEOUT);
                 });
     }
 }
