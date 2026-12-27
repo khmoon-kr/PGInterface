@@ -15,8 +15,8 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 
 - **HTTP 클라이언트 단일화**: **Spring `RestClient` 전용**(`RestTemplate`, `WebClient`, `FeignClient` 미사용)
 - **순수 라이브러리 패키징**: `bootJar` 비활성화, `AutoConfiguration` 및 `src/main/resources/application.yml` 미포함
-- **호스트 앱 비침투 격리**: 전역 `RestClientCustomizer`를 등록하지 않고 PG별 격리된 `RestClient`를 구성하며, 멀티 스토어 인증 키(`BasicAuth`, `BearerAuth`)를 요청 단위로 동적 주입
-- **Zero-Leak 마스킹**: 인증 헤더(`Basic [MASKED]`, `Bearer [MASKED]`), 빌링키 URI(`/v1/billing/[MASKED]`), JSON 민감 필드, DTO `toString()`, 전송 예외 및 원인 예외(`cause`) 마스킹 보장
+- **호스트 앱 비침투 격리**: 전역 `RestClientCustomizer`를 등록하지 않고 PG별 격리된 `RestClient`를 구성하며, 멀티 스토어 인증 키(`BasicAuth`, `BearerAuth`, `HeaderAuth`)와 선택적 Base URL 오버라이드를 요청 단위로 동적 주입
+- **Zero-Leak 마스킹**: 인증·민감 헤더(`Basic [MASKED]`, `Bearer [MASKED]`, `Cookie`/`X-Api-Key` 등), 공급사별 민감 URI 패턴, JSON·XML 민감 필드, DTO `toString()`, 전송 예외 및 원인 예외 트리(`cause`·`suppressed`) 마스킹 보장
 
 ---
 
@@ -24,7 +24,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 
 | 문서 | 대상 독자 | 주요 내용 |
 |---|---|---|
-| [**공통 사용 설명서**](./docs/common-usage-guide.md) | 페이먼트·배치·어드민 앱 개발자 | 책임 경계, Spring 연동 및 `application.yml`, 멀티 스토어 `HttpAuth`(`BasicAuth`·`BearerAuth`), `ExternalApiException`·`ExternalTransportException` 기반 대사 분기, `RestClientFactory`·보안 마스킹·테스트 가이드 |
+| [**공통 사용 설명서**](./docs/common-usage-guide.md) | 페이먼트·배치·어드민 앱 개발자 | 책임 경계, Spring 연동 및 `application.yml`, 멀티 스토어 `HttpAuth`(`BasicAuth`·`BearerAuth`·`HeaderAuth`), `ExternalApiException`·`ExternalTransportException` 기반 대사 분기, `RestClientFactory`·`RestClientSupport`·보안 마스킹·테스트 가이드 |
 | [**토스페이먼츠 프로바이더 가이드**](./docs/providers/tosspayments.md) | 토스페이먼츠 연동 개발자 | `TossPaymentsClient` Bean·프로퍼티, 5개 API 상세 매핑, 실무 호출 코드 예제, `TossPaymentsErrorCode` 대응 표 |
 | [**신규 PG 프로바이더 확장 가이드**](./docs/provider-extension-guide.md) | 신규 PG(`MavewayPay` 등) 추가 개발자 | 표준 디렉터리 구조, `<Pg><Action>Request`/`Response` 네이밍, 5단계 클라이언트 구현 템플릿, **신규 PG 추가 10대 병합 체크리스트 및 PR 점검표 템플릿** |
 | [**개발 및 코드 리뷰 규칙 (AGENTS.md)**](./AGENTS.md) | 라이브러리 기여자·리뷰어 | 설계·보안·Javadoc·복잡도 규칙, **공통 12대 병합 체크리스트 & 신규 PG 추가 10대 병합 체크리스트** |
@@ -34,12 +34,12 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 ## 패키지 구조 요약
 
 ### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG·도메인 독립 인프라
-- `http`: `RestClientFactory`, `RestClientOptions`, `RestClientLoggingInterceptor`, `HttpAuth`(`BasicAuth`, `BearerAuth`)
-- `exception`: `ExternalApiException`(HTTP `4xx`/`5xx`), `ExternalTransportException`(타임아웃·네트워크 장애 마스킹)
-- `support`: `SensitiveDataMasker`, `PathSegmentValidator`
+- `http`: `RestClientFactory`, `RestClientOptions`, `RestClientSupport`, `RestClientLoggingInterceptor`, `HttpAuth`(`BasicAuth`, `BearerAuth`, `HeaderAuth`)
+- `exception`: `ExternalApiException`(HTTP `4xx`/`5xx`), `ExternalTransportException`(타임아웃·네트워크 장애 마스킹 및 원인 트리 정화)
+- `support`: `SensitiveDataMasker`(불변 정책 기반 JSON·XML·헤더·URI·원인 트리 마스킹), `PathSegmentValidator`
 
 ### 2. 공급사 계층 (`com.nebp.pginterface.v2.provider.<pg>`)
-- **`tosspayments`**: `TossPaymentsProperties`, `TossPaymentsRestClientConfig`, `TossPaymentsClient` (`confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`), `request`·`response`·`model` 불변 `record`, `TossPaymentsApiException` / `TossPaymentsTransportException` / `TossPaymentsErrorCode`
+- **`tosspayments`**: `TossPaymentsMasking`, `TossPaymentsProperties`, `TossPaymentsRestClientConfig`, `TossPaymentsClient` (`confirm`, `issueBillingKey`, `chargeBilling`, `cancel`, `getPaymentByOrderId`), `request`·`response`·`model` 불변 `record`, `TossPaymentsApiException` / `TossPaymentsTransportException` / `TossPaymentsErrorCode`
 
 ---
 

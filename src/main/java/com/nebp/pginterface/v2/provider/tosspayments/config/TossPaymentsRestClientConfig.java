@@ -2,6 +2,7 @@ package com.nebp.pginterface.v2.provider.tosspayments.config;
 
 import com.nebp.pginterface.v2.core.http.RestClientFactory;
 import com.nebp.pginterface.v2.core.http.RestClientOptions;
+import com.nebp.pginterface.v2.provider.tosspayments.TossPaymentsMasking;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.client.RestClientCustomizer;
@@ -22,7 +23,7 @@ import org.springframework.web.client.RestClient;
 public class TossPaymentsRestClientConfig {
 
     /**
-     * 연결·읽기 타임아웃, JSON 미디어 타입 및 민감정보 마스킹 로깅 인터셉터가 설정된
+     * 연결·읽기 타임아웃, JSON 미디어 타입 및 토스페이먼츠 마스킹 로깅 인터셉터가 설정된
      * 토스페이먼츠 전용 기반 {@link RestClient} Bean({@code tossPaymentsRestClient})을 빌드합니다.
      *
      * @param props 토스페이먼츠 연결 설정 프로퍼티
@@ -38,7 +39,8 @@ public class TossPaymentsRestClientConfig {
                 "TossPayments",
                 props.baseUrl(),
                 props.connectTimeout(),
-                props.readTimeout()
+                props.readTimeout(),
+                TossPaymentsMasking.MASKER
         );
         return RestClientFactory.createJsonClient(options, customizers);
     }

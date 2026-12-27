@@ -3,8 +3,9 @@ package com.nebp.pginterface.v2.provider.tosspayments.client;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nebp.pginterface.v2.core.http.BasicAuth;
 import com.nebp.pginterface.v2.core.http.RestClientFactory;
+import com.nebp.pginterface.v2.core.http.RestClientSupport;
 import com.nebp.pginterface.v2.core.support.PathSegmentValidator;
-import com.nebp.pginterface.v2.core.support.SensitiveDataMasker;
+import com.nebp.pginterface.v2.provider.tosspayments.TossPaymentsMasking;
 import com.nebp.pginterface.v2.provider.tosspayments.request.TossPaymentsBillingChargeRequest;
 import com.nebp.pginterface.v2.provider.tosspayments.request.TossPaymentsBillingIssueRequest;
 import com.nebp.pginterface.v2.provider.tosspayments.request.TossPaymentsCancelRequest;
@@ -15,8 +16,6 @@ import com.nebp.pginterface.v2.provider.tosspayments.response.TossPaymentsPaymen
 import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsApiException;
 import com.nebp.pginterface.v2.provider.tosspayments.exception.TossPaymentsTransportException;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -25,10 +24,8 @@ import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StreamUtils;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 /**
  * 격리 구성된 {@code tossPaymentsRestClient}와 {@link RestClientFactory}를 사용해 토스페이먼츠
@@ -219,7 +216,7 @@ public class TossPaymentsClient {
     }
 
     /**
-     * 토스페이먼츠 API 호출을 실행하고 네트워크·타임아웃 등 전송 장애({@link RestClientException}) 발생 시
+     * 토스페이먼츠 API 호출을 실행하고 네트워크·타임아웃 등 전송 장애({@link org.springframework.web.client.RestClientException}) 발생 시
      * 민감정보를 마스킹한 {@link TossPaymentsTransportException}으로 변환합니다.
      *
      * @param operation 실행 중인 API 작업명
@@ -231,13 +228,7 @@ public class TossPaymentsClient {
      * @see <a href="https://docs.tosspayments.com/reference/error-codes">토스페이먼츠 개발자센터 - API 에러 코드</a>
      */
     private <T> T executeRequest(String operation, Supplier<T> action) {
-        try {
-            return action.get();
-        } catch (TossPaymentsApiException ex) {
-            throw ex;
-        } catch (RestClientException ex) {
-            throw TossPaymentsTransportException.from(operation, ex);
-        }
+        return RestClientSupport.execute(action, ex -> TossPaymentsTransportException.from(operation, ex));
     }
 
     /**
@@ -248,9 +239,7 @@ public class TossPaymentsClient {
      * @see <a href="https://docs.tosspayments.com/reference/using-api/authorization#%EB%A9%B1%EB%93%B1%ED%82%A4-%EC%82%AC%EC%9A%A9%ED%95%98%EA%B8%B0">토스페이먼츠 개발자센터 - 멱등키 사용하기 (Idempotency-Key)</a>
      */
     private static void applyIdempotencyKey(HttpHeaders headers, String idempotencyKey) {
-        if (StringUtils.hasText(idempotencyKey)) {
-            headers.set(IDEMPOTENCY_KEY_HEADER, idempotencyKey);
-        }
+        RestClientSupport.applyHeaderIfHasText(headers, IDEMPOTENCY_KEY_HEADER, idempotencyKey);
     }
 
     /**
@@ -265,8 +254,7 @@ public class TossPaymentsClient {
      */
     private void handleErrorResponse(HttpRequest request, ClientHttpResponse response) throws IOException {
         HttpStatusCode status = response.getStatusCode();
-        InputStream responseStream = response.getBody();
-        byte[] bodyBytes = (responseStream != null) ? StreamUtils.copyToByteArray(responseStream) : new byte[0];
+        byte[] bodyBytes = RestClientSupport.readBodyBytes(response);
 
         String errorCode = "HTTP_" + status.value();
         String errorMessage = response.getStatusText();
@@ -284,9 +272,9 @@ public class TossPaymentsClient {
                     }
                 }
             } catch (Exception ignored) {
-                String rawBody = new String(bodyBytes, StandardCharsets.UTF_8);
-                if (StringUtils.hasText(rawBody)) {
-                    errorMessage = SensitiveDataMasker.maskFreeText(rawBody);
+                String masked = RestClientSupport.extractMaskedErrorText(response, bodyBytes, TossPaymentsMasking.MASKER);
+                if (StringUtils.hasText(masked)) {
+                    errorMessage = masked;
                 }
             }
         }

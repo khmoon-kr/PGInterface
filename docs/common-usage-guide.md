@@ -53,7 +53,7 @@ public class PaymentApplication {
 ```
 
 > [!NOTE]
-> `core` 패키지의 `RestClientFactory`, `BasicAuth`, `BearerAuth`, `PathSegmentValidator`, `SensitiveDataMasker`는 순수 정적 유틸/모델 클래스이므로 별도 Spring Bean으로 등록되지 않습니다.
+> `core` 패키지의 `RestClientFactory`, `RestClientSupport`, `BasicAuth`, `BearerAuth`, `HeaderAuth`, `PathSegmentValidator`, `SensitiveDataMasker`는 순수 정적 유틸/모델 클래스이므로 별도 Spring Bean으로 등록되지 않습니다.
 
 ### 2.2 공통 `application.yml` 설정 (`nebp.pg.v2.<pg>`)
 멀티 스토어 환경에서는 가맹점마다 API 인증 키가 다르므로 **`secretKey`나 액세스 토큰을 `application.yml`에 고정하지 않습니다.** 설정 파일에는 PG별 공통 엔드포인트 URL과 네트워크 타임아웃만 정의합니다.
@@ -69,37 +69,44 @@ nebp:
 ```
 
 - 모든 프로퍼티 클래스(`*Properties`)는 `@DefaultValue` 기본값을 제공하므로 `application.yml` 항목을 생략해도 기본 설정으로 정상 기동됩니다.
-- `base-url`은 반드시 `http` 또는 `https` 스킴이어야 하며, `connect-timeout`과 `read-timeout`은 모두 `0`보다 큰 양수(`> 0`)여야 합니다.
+- `base-url`은 반드시 `http` 또는 `https` 스킴과 유효한 호스트를 모두 포함해야 하며(`RestClientOptions.validateBaseUrl`), `connect-timeout`과 `read-timeout`은 모두 `0`보다 큰 양수(`> 0`)여야 합니다.
 
 ### 2.3 PG별 `RestClient` 격리 원칙
 - `PGInterface`는 전역 `RestClientCustomizer` Bean을 등록하지 않으므로 호스트 앱의 다른 `RestClient` / `WebClient` 설정에 영향을 주지 않습니다.
 - 각 프로바이더는 기본 Spring Bean 이름(`<pg>RestClient`, `<pg>Client`, 예: `tossPaymentsRestClient`, `tossPaymentsClient`)을 사용하며, 여러 PG가 동시에 등록되더라도 `@Qualifier("<pg>RestClient")`로 정확히 구분 주입됩니다.
+- 프로바이더 패키지(`v2.provider.<pgA>`) 간 상호 참조도 `PgArchitectureTest`로 차단되어 완전한 격리가 보장됩니다.
 
 ---
 
 ## 3. 멀티 스토어 동적 인증 (`HttpAuth`)
 
-[`HttpAuth`](../src/main/java/com/nebp/pginterface/v2/core/http/HttpAuth.java)는 요청 단위로 `Authorization` 헤더를 동적 설정하는 봉인 인터페이스(`sealed interface`)로, [`BasicAuth`](../src/main/java/com/nebp/pginterface/v2/core/http/BasicAuth.java)와 [`BearerAuth`](../src/main/java/com/nebp/pginterface/v2/core/http/BearerAuth.java)를 제공합니다.
+[`HttpAuth`](../src/main/java/com/nebp/pginterface/v2/core/http/HttpAuth.java)는 요청 단위로 인증 헤더를 동적 설정하는 확장 가능한 전략 인터페이스입니다. 기본 구현으로 [`BasicAuth`](../src/main/java/com/nebp/pginterface/v2/core/http/BasicAuth.java), [`BearerAuth`](../src/main/java/com/nebp/pginterface/v2/core/http/BearerAuth.java), [`HeaderAuth`](../src/main/java/com/nebp/pginterface/v2/core/http/HeaderAuth.java)를 제공하며, 신규 PG 전용 인증 전략을 직접 구현하거나 `andThen(...)`으로 여러 헤더 인증을 조합할 수 있습니다.
 
 ### 3.1 인증 객체 생성 방법
 
 ```java
-// 1) 시크릿 키를 username으로 두고 password는 빈 문자열로 보내는 Basic 인증 (예: 토스페이먼츠)
+// 1) 시크릿 키를 username으로 두고 password는 빈 문자열로 보내는 Basic 인증 (예: 토스페이먼츠, Omise)
 BasicAuth secretOnlyAuth = BasicAuth.of(storeSecretKey);
 
-// 2) username과 password 쌍을 모두 사용하는 Basic 인증
+// 2) username과 password 쌍을 모두 사용하는 Basic 인증 (예: Worldpay Access / WPG)
 BasicAuth pairAuth = BasicAuth.of(merchantUsername, merchantPassword);
 
-// 3) OAuth2 / JWT 액세스 토큰 기반 Bearer 인증
+// 3) OAuth2 / JWT 액세스 토큰 기반 Bearer 인증 (예: Checkout.com)
 BearerAuth bearerAuth = BearerAuth.of(storeAccessToken);
+
+// 4) 임의 헤더 또는 커스텀 Authorization 스킴 인증 및 다중 헤더 조합
+HeaderAuth apiKeyAuth = HeaderAuth.of("X-Api-Key", storeApiKey);
+HttpAuth combined = apiKeyAuth.andThen(HeaderAuth.ofAuthorizationScheme("CustomScheme", token));
 ```
 
 ### 3.2 Fail-Fast 입력값 검증 및 `toString()` 차단
 - **`BasicAuth`**: `username`이 `null`/공백이거나, 콜론(`:`), 공백 문자, ISO 제어 문자(개행 `\r`, `\n` 등)를 포함하면 HTTP 호출 전에 즉시 `IllegalArgumentException`을 발생시킵니다. `password`가 `null`이면 빈 문자열(`""`)로 정규화하고 제어 문자 포함 여부를 검증합니다.
 - **`BearerAuth`**: `token`이 `null`/공백이거나 공백 문자·ISO 제어 문자를 포함하면 즉시 `IllegalArgumentException`을 발생시킵니다.
-- **로그 안전성**: 두 레코드 모두 `toString()`이 오버라이드되어 있어 로그나 디버그 출력 시 자격 증명이 평문으로 노출되지 않습니다.
+- **`HeaderAuth`**: `headerName` 및 스킴의 공백·콜론·제어문자, 헤더 값 및 자격 증명의 빈 값·제어문자를 차단합니다.
+- **로그 안전성**: 세 레코드 모두 `toString()`이 오버라이드되어 있어 로그나 디버그 출력 시 자격 증명이 평문으로 노출되지 않습니다.
   - `BasicAuth.toString()` → `"BasicAuth[username=[MASKED], password=[MASKED]]"`
   - `BearerAuth.toString()` → `"BearerAuth[token=[MASKED]]"`
+  - `HeaderAuth.toString()` → `"HeaderAuth[headerName=<name>, headerValue=[MASKED]]"`
 
 ---
 
@@ -156,23 +163,27 @@ try {
 
 ## 5. 코어 HTTP · 보안 유틸리티 상세 (`v2.core`)
 
-### 5.1 [`RestClientFactory`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientFactory.java) & [`RestClientOptions`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientOptions.java)
-- **기반 클라이언트 생성 (`createJsonClient`)**:
-  - `JdkClientHttpRequestFactory`(Java `HttpClient` 기반 `connectTimeout` + `readTimeout`)를 구성하고, `@RestClientTest`용 `RestClientCustomizer`를 먼저 적용한 뒤 `.baseUrl(...)`, `Content-Type`/`Accept: application/json`, [`RestClientLoggingInterceptor`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientLoggingInterceptor.java)를 설정해 외부 커스터마이저가 기본 URL·헤더·로깅을 덮어쓰지 못하게 합니다.
-- **동적 인증 클라이언트 파생 (`withAuth` / `withBasicAuth` / `withBearerAuth`)**:
-  - 기반 `RestClient`의 `.mutate().defaultHeaders(auth::apply).build()`를 사용하므로 매 요청마다 새 TCP 커넥션 풀이나 로깅 인터셉터를 만들지 않고 하부 리소스를 안전하게 공유합니다.
-- **커스텀 URI 마스커 지정**:
-  - 기본 [`SensitiveDataMasker#maskUri`](../src/main/java/com/nebp/pginterface/v2/core/support/SensitiveDataMasker.java) 외에 신규 PG의 민감 경로 패턴이 필요하면 `new RestClientOptions(clientName, baseUrl, connectTimeout, readTimeout, customUriMasker)`로 전달할 수 있습니다.
+### 5.1 [`RestClientFactory`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientFactory.java), [`RestClientOptions`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientOptions.java) & [`RestClientSupport`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientSupport.java)
+- **기반 클라이언트 생성 (`createClient` / `createJsonClient`)**:
+  - `JdkClientHttpRequestFactory`(Java `HttpClient` 기반 `connectTimeout` + `readTimeout`)를 구성하고, `@RestClientTest`용 `RestClientCustomizer`를 먼저 적용한 뒤 `.baseUrl(...)`, 미디어 타입(`application/json`, `RestClientOptions.xml(...)` 등), 공통 기본 헤더(`withDefaultHeaders`, 예: `WP-Api-Version`, `Omise-Version`), [`RestClientLoggingInterceptor`](../src/main/java/com/nebp/pginterface/v2/core/http/RestClientLoggingInterceptor.java)(INFO 레벨 가드·로그 본문 `16_384`자 상한 절단)를 설정합니다.
+- **동적 인증·Base URL 클라이언트 파생 (`withAuth` / `withBasicAuth` / `withBearerAuth`)**:
+  - 기반 `RestClient`의 `.mutate().defaultHeaders(auth::apply).build()`를 사용하므로 매 요청마다 새 TCP 커넥션 풀이나 로깅 인터셉터를 만들지 않고 하부 리소스를 안전하게 공유하며, `withAuth(baseClient, auth, baseUrlOverride)`로 가맹점별 서브도메인 Base URL을 요청 단위로 오버라이드할 수 있습니다.
+- **공통 호출·오류 헬퍼 (`RestClientSupport`)**:
+  - `execute` / `executeVoid`: `RestClientException`을 공급사 전송 예외로 일괄 변환합니다.
+  - `applyHeaderIfHasText`: 공백·`null` 값은 생략하고 CRLF·ISO 제어문자가 포함된 헤더 값은 즉시 차단합니다.
+  - `readBodyBytes` / `extractMaskedErrorText`: 오류 응답 본문을 안전하게 읽어 공급사 마스킹 정책으로 정화합니다.
 
 ### 5.2 [`PathSegmentValidator`](../src/main/java/com/nebp/pginterface/v2/core/support/PathSegmentValidator.java)
 - URI 경로 변수(`paymentKey`, `billingKey`, `orderId` 등)를 삽입하기 전에 `PathSegmentValidator.requireSafe(value, "fieldName")`를 호출합니다.
 - `null` 또는 공백 문자열, `/`, `\`, `..`, 공백 문자, ISO 제어 문자가 포함된 경우 HTTP 호출 전에 즉시 `IllegalArgumentException`을 던져 경로 조작(Path Traversal)을 원천 차단합니다.
 
-### 5.3 [`SensitiveDataMasker`](../src/main/java/com/nebp/pginterface/v2/core/support/SensitiveDataMasker.java) (4대 누출 차단)
-1. **HTTP 헤더**: `Authorization` 헤더는 인증 스킴만 보존하고 값을 가립니다 (`Basic [MASKED]`, `Bearer [MASKED]`, 그 외 `[MASKED]`).
-2. **URI 경로**: `/v1/billing/{billingKey}` 경로 로깅 및 전송 예외 메시지 기록 시 `/v1/billing/[MASKED]`로 치환합니다 (`/v1/billing/authorizations/...` 발급 경로 제외).
-3. **JSON 본문**: `billingKey`, `secretKey`, `clientKey`, `authKey`, `accessToken` JSON 필드 값을 `"[MASKED]"`로 치환합니다.
-4. **자유 텍스트 및 원인 예외(`cause`)**: `ExternalTransportException` 생성자에서 `SensitiveDataMasker.maskFreeText(...)`를 적용하며, 하위 원인 예외(`getCause()`) 메시지에 민감 패턴이 포함되어 있으면 원인 예외 자체를 제거(`null`)해 스택트레이스 유출도 차단합니다.
+### 5.3 [`SensitiveDataMasker`](../src/main/java/com/nebp/pginterface/v2/core/support/SensitiveDataMasker.java) (불변 정책 기반 4대 누출 차단)
+코어는 특정 PG의 URI 패턴을 내장하지 않으며, 공급사가 `SensitiveDataMasker.standard()`에 `withUriPattern(...)`, `withSensitiveHeaders(...)`, `withSensitiveFields(...)`를 추가해 로깅 인터셉터·오류 파서·전송 예외에 일관 주입합니다.
+
+1. **HTTP 헤더**: `Authorization` 헤더는 인증 스킴만 보존하고 값을 가리며(`Basic [MASKED]`, `Bearer [MASKED]`, 그 외 `[MASKED]`), `Cookie`, `Set-Cookie`, `X-Api-Key` 및 추가 등록 민감 헤더는 값 전체를 `[MASKED]`로 치환합니다.
+2. **URI 경로**: 공급사가 등록한 정규식 규칙(예: 토스페이먼츠 `TossPaymentsMasking.MASKER`의 `/v1/billing/{billingKey}` → `/v1/billing/[MASKED]`)이 요청/응답·전송 오류 로그와 `ExternalTransportException` 메시지에 동일하게 적용됩니다.
+3. **JSON·XML 본문**: `billingKey`, `secretKey`, `clientKey`, `authKey`, `accessToken`, `refreshToken`, `cardNumber`, `cvc`, `cvv`, `securityCode`, `cardPassword`, `accountNumber`, `payment_session_secret`, `payment_session_token` 등 JSON 필드와 XML 태그 값을 `[MASKED]`로 치환합니다.
+4. **자유 텍스트 및 원인 예외 트리(`cause`·`suppressed`)**: `ExternalTransportException` 생성자에서 지정된 마스커로 `maskFreeText(...)`를 적용하며, `sanitizeCause(...)`가 `cause`와 `suppressed` 예외 트리 전체를 재귀 검사해 한 곳이라도 민감 패턴이 포함되어 있으면 원인 예외를 제거(`null`)해 스택트레이스 유출을 차단합니다.
 
 ---
 
