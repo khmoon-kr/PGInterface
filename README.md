@@ -10,7 +10,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 [PGInterface (v2.core + v2.provider.*)]   ← 1:1 PG API 호출, 동적 인증 헤더, 마스킹 로깅, API/전송 예외
                  │
                  ▼
-[외부 PG사 REST/XML API]                  ← TossPayments, Worldpay Access, Worldpay WPG, Checkout.com, Omise, (확장 PG: Stripe 등)
+[외부 PG사 REST/XML/Form API]             ← TossPayments, Worldpay Access, Worldpay WPG, Checkout.com, Omise, Stripe
 ```
 
 - **HTTP 클라이언트 단일화**: **Spring `RestClient` 전용**(`RestTemplate`, `WebClient`, `FeignClient` 미사용)
@@ -30,6 +30,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 | [**월드페이 WPG 프로바이더 가이드**](./docs/providers/worldpay-wpg.md) | Worldpay WPG 연동 개발자 | XML Direct(`paymentService` v1.4), XXE 차단 내부 코덱 + 외부 불변 `record`, `WorldpayWpgPaymentClient` · `WorldpayWpgModificationClient` 2분할, 3DS Flex `Cookie` 세션 및 HTTP 200 `<error>` 처리 |
 | [**체크아웃닷컴 프로바이더 가이드**](./docs/providers/checkoutcom.md) | Checkout.com 연동 개발자 | `CheckoutComSessionClient`(Flow 세션 생성·제출·완료) · `CheckoutComPaymentClient`(승인·MIT·조회·액션·매입·취소·환불) 2분할, `BearerAuth`, `Cko-Idempotency-Key`, 스토어별 동적 서브도메인 `withBaseUrl` |
 | [**오미세 프로바이더 가이드**](./docs/providers/omise.md) | Omise 연동 개발자 | `Omise-Version: 2019-05-29`, `OmiseChargeClient`(카드 승인·3DS `authorize_uri`·매입·역거래·환불) · `OmiseCustomerClient`(빌링 고객·저장 카드 관리) 2분할, `BasicAuth(skey_...:)` |
+| [**스트라이프 프로바이더 가이드**](./docs/providers/stripe.md) | Stripe 연동 개발자 | `Stripe-Version: 2026-12-16.endive`, Form-UrlEncoded 브래킷 요청 → JSON 응답, `StripePaymentIntentClient`(PaymentIntents·환불) · `StripePaymentMethodClient`(SetupIntents·고객·PaymentMethods) 2분할, `BearerAuth` + Connect `Stripe-Account` |
 | [**신규 PG 프로바이더 확장 가이드**](./docs/provider-extension-guide.md) | 신규 PG(`MavewayPay` 등) 추가 개발자 | 표준 디렉터리 구조, `<Pg><Action>Request`/`Response` 네이밍, 5단계 클라이언트 구현 템플릿, **신규 PG 추가 10대 병합 체크리스트 및 PR 점검표 템플릿** |
 | [**개발 및 코드 리뷰 규칙 (AGENTS.md)**](./AGENTS.md) | 라이브러리 기여자·리뷰어 | 설계·보안·Javadoc·복잡도 규칙, **공통 12대 병합 체크리스트 & 신규 PG 추가 10대 병합 체크리스트** |
 
@@ -48,6 +49,7 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 - **`worldpaywpg`**: `WorldpayWpgMasking`, `WorldpayWpgProperties`, `WorldpayWpgRestClientConfig` (`text/xml; charset=UTF-8`), `WorldpayWpgPaymentClient` (`authorize`, `completeThreeDs`), `WorldpayWpgModificationClient` (`capture`, `cancel`, `refund`, `cancelOrRefund`, `inquireOrder`), XXE 차단 내부 XML 코덱 + 외부 `request`·`response`·`model` 불변 `record`, `WorldpayWpgApiException` / `WorldpayWpgTransportException` / `WorldpayWpgErrorCode`
 - **`checkoutcom`**: `CheckoutComMasking`, `CheckoutComProperties` (테넌트 서브도메인 URL 빌더 포함), `CheckoutComRestClientConfig`, `CheckoutComSessionClient` (`createSession`, `submitSession`, `completeSession`), `CheckoutComPaymentClient` (`requestPayment`, `getPayment`, `getPaymentActions`, `capturePayment`, `voidPayment`, `refundPayment`), `request`·`response`·`model` 불변 `record`, `CheckoutComApiException` / `CheckoutComTransportException` / `CheckoutComErrorCode`
 - **`omise`**: `OmiseMasking`, `OmiseProperties` (`Omise-Version: 2019-05-29`), `OmiseRestClientConfig`, `OmiseChargeClient` (`createCharge`, `getCharge`, `captureCharge`, `reverseCharge`, `createRefund`, `getRefund`), `OmiseCustomerClient` (`createCustomer`, `getCustomer`, `updateCustomer`, `deleteCustomer`, `getCard`, `updateCard`, `deleteCard`), `request`·`response`·`model` 불변 `record`, `OmiseApiException` / `OmiseTransportException` / `OmiseErrorCode`
+- **`stripe`**: `StripeMasking`, `StripeProperties` (`Stripe-Version: 2026-12-16.endive`), `StripeRestClientConfig` (`application/x-www-form-urlencoded` → `application/json`), `StripePaymentIntentClient` (`createPaymentIntent`, `confirmPaymentIntent`, `capturePaymentIntent`, `cancelPaymentIntent`, `getPaymentIntent`, `createRefund`, `getRefund`), `StripePaymentMethodClient` (`createSetupIntent`, `getSetupIntent`, `createCustomer`, `getCustomer`, `getPaymentMethod`, `attachPaymentMethod`, `detachPaymentMethod`), 내부 브래킷 Form 인코더 + 외부 `request`·`response`·`model` 불변 `record`, `StripeApiException` / `StripeTransportException` / `StripeErrorCode`
 
 ---
 
