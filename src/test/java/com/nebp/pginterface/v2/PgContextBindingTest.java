@@ -10,6 +10,10 @@ import com.nebp.pginterface.v2.provider.worldpayaccess.client.WorldpayAccessMana
 import com.nebp.pginterface.v2.provider.worldpayaccess.client.WorldpayAccessPaymentClient;
 import com.nebp.pginterface.v2.provider.worldpayaccess.config.WorldpayAccessProperties;
 import com.nebp.pginterface.v2.provider.worldpayaccess.config.WorldpayAccessRestClientConfig;
+import com.nebp.pginterface.v2.provider.worldpaywpg.client.WorldpayWpgModificationClient;
+import com.nebp.pginterface.v2.provider.worldpaywpg.client.WorldpayWpgPaymentClient;
+import com.nebp.pginterface.v2.provider.worldpaywpg.config.WorldpayWpgProperties;
+import com.nebp.pginterface.v2.provider.worldpaywpg.config.WorldpayWpgRestClientConfig;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +38,9 @@ class PgContextBindingTest {
     @Autowired
     private WorldpayAccessProperties worldpayAccessProperties;
 
+    @Autowired
+    private WorldpayWpgProperties worldpayWpgProperties;
+
     /**
      * 고정 인증 키 프로퍼티 없이도 각 프로바이더의 {@link RestClient} 및 클라이언트 Bean이
      * 기본 이름으로 등록되고 공통 URL·버전·타임아웃이 올바르게 바인딩되는지 검증합니다.
@@ -57,6 +64,14 @@ class PgContextBindingTest {
         assertThat(worldpayAccessProperties.apiVersion()).isEqualTo(WorldpayAccessProperties.DEFAULT_API_VERSION);
         assertThat(worldpayAccessProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(worldpayAccessProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
+
+        assertThat(context.getBean("worldpayWpgRestClient", RestClient.class)).isNotNull();
+        assertThat(context.getBean("worldpayWpgPaymentClient", WorldpayWpgPaymentClient.class)).isNotNull();
+        assertThat(context.getBean("worldpayWpgModificationClient", WorldpayWpgModificationClient.class)).isNotNull();
+
+        assertThat(worldpayWpgProperties.baseUrl()).isEqualTo(WorldpayWpgProperties.DEFAULT_BASE_URL);
+        assertThat(worldpayWpgProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(worldpayWpgProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
     }
 
     /**
@@ -97,6 +112,26 @@ class PgContextBindingTest {
                     assertThat(bound.apiVersion()).isEqualTo("2024-06-01");
                     assertThat(bound.connectTimeout()).isEqualTo(WorldpayAccessProperties.DEFAULT_CONNECT_TIMEOUT);
                     assertThat(bound.readTimeout()).isEqualTo(WorldpayAccessProperties.DEFAULT_READ_TIMEOUT);
+                });
+    }
+
+    /**
+     * 호스트 앱에 {@code nebp.pg.v2.worldpaywpg.*} 설정이 전혀 없더라도
+     * {@link WorldpayWpgRestClientConfig}와 {@link WorldpayWpgProperties}가 기본값
+     * ({@code https://secure.worldpay.com}, 5초/30초)으로 정상 기동되는지 검증합니다.
+     */
+    @Test
+    void worldpayWpgRestClientConfigStartsWithoutAnyWorldpayWpgYamlProperties() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(WorldpayWpgRestClientConfig.class)
+                .run(runnerContext -> {
+                    assertThat(runnerContext).hasNotFailed();
+                    assertThat(runnerContext).hasSingleBean(RestClient.class);
+                    assertThat(runnerContext).hasBean("worldpayWpgRestClient");
+                    WorldpayWpgProperties bound = runnerContext.getBean(WorldpayWpgProperties.class);
+                    assertThat(bound.baseUrl()).isEqualTo(WorldpayWpgProperties.DEFAULT_BASE_URL);
+                    assertThat(bound.connectTimeout()).isEqualTo(WorldpayWpgProperties.DEFAULT_CONNECT_TIMEOUT);
+                    assertThat(bound.readTimeout()).isEqualTo(WorldpayWpgProperties.DEFAULT_READ_TIMEOUT);
                 });
     }
 }

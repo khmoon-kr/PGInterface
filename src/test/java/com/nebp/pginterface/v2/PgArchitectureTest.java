@@ -170,6 +170,17 @@ class PgArchitectureTest {
                     .should().haveSimpleNameStartingWith("WorldpayAccess");
 
     /**
+     * 월드페이 WPG(XML Direct) 프로바이더의 네이밍 일관성과 월드페이 엑세스와의 구분을 위해
+     * {@code v2.provider.worldpaywpg..} 패키지의 모든 최상위 타입 이름이 {@code WorldpayWpg}로
+     * 시작하는지 검증합니다.
+     */
+    @ArchTest
+    static final ArchRule worldpayWpgProviderTypesMustStartWithWorldpayWpg =
+            classes().that().resideInAPackage("..v2.provider.worldpaywpg..")
+                    .and(topLevelClasses())
+                    .should().haveSimpleNameStartingWith("WorldpayWpg");
+
+    /**
      * 도메인·공급사 독립적인 코어 계층({@code v2.core..})의 모든 타입 이름에
      * 불필요한 {@code Pg} 또는 {@code Provider} 접두사가 포함되지 않았는지 검증합니다.
      */
