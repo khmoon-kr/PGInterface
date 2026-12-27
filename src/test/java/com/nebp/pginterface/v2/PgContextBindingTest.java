@@ -10,6 +10,10 @@ import com.nebp.pginterface.v2.provider.omise.client.OmiseChargeClient;
 import com.nebp.pginterface.v2.provider.omise.client.OmiseCustomerClient;
 import com.nebp.pginterface.v2.provider.omise.config.OmiseProperties;
 import com.nebp.pginterface.v2.provider.omise.config.OmiseRestClientConfig;
+import com.nebp.pginterface.v2.provider.stripe.client.StripePaymentIntentClient;
+import com.nebp.pginterface.v2.provider.stripe.client.StripePaymentMethodClient;
+import com.nebp.pginterface.v2.provider.stripe.config.StripeProperties;
+import com.nebp.pginterface.v2.provider.stripe.config.StripeRestClientConfig;
 import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsBillingClient;
 import com.nebp.pginterface.v2.provider.tosspayments.client.TossPaymentsPaymentClient;
 import com.nebp.pginterface.v2.provider.tosspayments.config.TossPaymentsProperties;
@@ -54,6 +58,9 @@ class PgContextBindingTest {
 
     @Autowired
     private OmiseProperties omiseProperties;
+
+    @Autowired
+    private StripeProperties stripeProperties;
 
     /**
      * 고정 인증 키 프로퍼티 없이도 각 프로바이더의 {@link RestClient} 및 클라이언트 Bean이
@@ -103,6 +110,15 @@ class PgContextBindingTest {
         assertThat(omiseProperties.apiVersion()).isEqualTo(OmiseProperties.DEFAULT_API_VERSION);
         assertThat(omiseProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(omiseProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
+
+        assertThat(context.getBean("stripeRestClient", RestClient.class)).isNotNull();
+        assertThat(context.getBean("stripePaymentIntentClient", StripePaymentIntentClient.class)).isNotNull();
+        assertThat(context.getBean("stripePaymentMethodClient", StripePaymentMethodClient.class)).isNotNull();
+
+        assertThat(stripeProperties.baseUrl()).isEqualTo(StripeProperties.DEFAULT_BASE_URL);
+        assertThat(stripeProperties.apiVersion()).isEqualTo(StripeProperties.DEFAULT_API_VERSION);
+        assertThat(stripeProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(stripeProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
     }
 
     /**
@@ -204,6 +220,27 @@ class PgContextBindingTest {
                     assertThat(bound.apiVersion()).isEqualTo("2019-05-29");
                     assertThat(bound.connectTimeout()).isEqualTo(OmiseProperties.DEFAULT_CONNECT_TIMEOUT);
                     assertThat(bound.readTimeout()).isEqualTo(OmiseProperties.DEFAULT_READ_TIMEOUT);
+                });
+    }
+
+    /**
+     * 호스트 앱에 {@code nebp.pg.v2.stripe.*} 설정이 전혀 없더라도
+     * {@link StripeRestClientConfig}와 {@link StripeProperties}가 기본값
+     * ({@code https://api.stripe.com}, {@code 2026-12-16.endive}, 5초/30초)으로 정상 기동되는지 검증합니다.
+     */
+    @Test
+    void stripeRestClientConfigStartsWithoutAnyStripeYamlProperties() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(StripeRestClientConfig.class)
+                .run(runnerContext -> {
+                    assertThat(runnerContext).hasNotFailed();
+                    assertThat(runnerContext).hasSingleBean(RestClient.class);
+                    assertThat(runnerContext).hasBean("stripeRestClient");
+                    StripeProperties bound = runnerContext.getBean(StripeProperties.class);
+                    assertThat(bound.baseUrl()).isEqualTo(StripeProperties.DEFAULT_BASE_URL);
+                    assertThat(bound.apiVersion()).isEqualTo("2026-12-16.endive");
+                    assertThat(bound.connectTimeout()).isEqualTo(StripeProperties.DEFAULT_CONNECT_TIMEOUT);
+                    assertThat(bound.readTimeout()).isEqualTo(StripeProperties.DEFAULT_READ_TIMEOUT);
                 });
     }
 }

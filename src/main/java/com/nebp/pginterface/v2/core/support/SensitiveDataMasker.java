@@ -206,10 +206,11 @@ public final class SensitiveDataMasker {
 
     /**
      * JSON 문자열, XML 본문 및 Form-UrlEncoded 본문 내 등록된 민감 필드·태그·브래킷 파라미터 값을
-     * {@code [MASKED]}로 치환합니다.
+     * {@code [MASKED]}로 치환한 뒤, 본문 내 자유 텍스트(예: 오류 {@code message})에 에코된
+     * 공급사 토큰·URI 패턴까지 마스킹합니다.
      *
      * @param body 원본 JSON, XML 또는 Form-UrlEncoded 본문 문자열
-     * @return 민감 필드가 마스킹된 본문 문자열(공백이거나 {@code null}이면 빈 문자열)
+     * @return 민감 필드와 토큰 패턴이 마스킹된 본문 문자열(공백이거나 {@code null}이면 빈 문자열)
      */
     public String maskBody(String body) {
         if (body == null || body.isBlank()) {
@@ -217,24 +218,21 @@ public final class SensitiveDataMasker {
         }
         String jsonMasked = jsonFieldPattern.matcher(body).replaceAll("\"$1\":\"" + MASK + "\"");
         String xmlMasked = xmlTagPattern.matcher(jsonMasked).replaceAll("<$1$2>" + MASK + "</$1>");
-        return formFieldPattern.matcher(xmlMasked).replaceAll("$1$2=" + MASK);
+        String result = formFieldPattern.matcher(xmlMasked).replaceAll("$1$2=" + MASK);
+        for (UriMaskRule rule : uriRules) {
+            result = rule.pattern().matcher(result).replaceAll(rule.replacement());
+        }
+        return result;
     }
 
     /**
-     * 예외 메시지 등의 자유 텍스트에서 등록된 URI 치환 규칙과 JSON·XML·Form/쿼리 민감 필드 패턴을 모두 마스킹합니다.
+     * 예외 메시지 등의 자유 텍스트에서 등록된 JSON·XML·Form/쿼리 민감 필드 패턴과 URI·토큰 치환 규칙을 모두 마스킹합니다.
      *
      * @param text 마스킹할 원본 텍스트
      * @return 민감정보가 치환된 텍스트(공백이거나 {@code null}이면 빈 문자열)
      */
     public String maskFreeText(String text) {
-        if (text == null || text.isBlank()) {
-            return "";
-        }
-        String masked = text;
-        for (UriMaskRule rule : uriRules) {
-            masked = rule.pattern().matcher(masked).replaceAll(rule.replacement());
-        }
-        return maskBody(masked);
+        return maskBody(text);
     }
 
     /**
