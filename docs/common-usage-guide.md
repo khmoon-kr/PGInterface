@@ -74,6 +74,12 @@ nebp:
         partner-prefix: naverpay-partner
         connect-timeout: 5s
         read-timeout: 60s
+      paypal:
+        base-url: https://api-m.paypal.com
+        sandbox-base-url: https://api-m.sandbox.paypal.com
+        environment: LIVE # 또는 SANDBOX
+        connect-timeout: 5s
+        read-timeout: 30s
       worldpayaccess:
         base-url: https://access.worldpay.com
         sandbox-base-url: https://try.access.worldpay.com
@@ -99,6 +105,7 @@ PG사마다 운영과 테스트(샌드박스) 환경을 구분하는 방식이 �
 | PG 프로바이더 | 운영(Live) URL | 샌드박스(Sandbox) URL | 환경 구분 방식 |
 |---|---|---|---|
 | **Naver Pay** | `https://pay.paygate.naver.com` | `https://dev-pay.paygate.naver.com` | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)` / `.forPartner(...)`) |
+| **PayPal (Web SDK v6)** | `https://api-m.paypal.com` | `https://api-m.sandbox.paypal.com` | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)`) |
 | **Worldpay Access** | `https://access.worldpay.com` | `https://try.access.worldpay.com` | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)`) |
 | **Worldpay WPG** | `https://secure.worldpay.com` | `https://secure-test.worldpay.com` | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)`) |
 | **Checkout.com** | `https://api.checkout.com` (`{prefix}.api.checkout.com`) | `https://api.sandbox.checkout.com` (`{prefix}.api.sandbox.checkout.com`) | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)` / `.forSubdomain(...)`) |

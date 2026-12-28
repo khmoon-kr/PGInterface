@@ -15,6 +15,12 @@ import com.nebp.pginterface.v2.provider.omise.client.OmiseChargeClient;
 import com.nebp.pginterface.v2.provider.omise.client.OmiseCustomerClient;
 import com.nebp.pginterface.v2.provider.omise.config.OmiseProperties;
 import com.nebp.pginterface.v2.provider.omise.config.OmiseRestClientConfig;
+import com.nebp.pginterface.v2.provider.paypal.client.PayPalAuthClient;
+import com.nebp.pginterface.v2.provider.paypal.client.PayPalOrderClient;
+import com.nebp.pginterface.v2.provider.paypal.client.PayPalPaymentClient;
+import com.nebp.pginterface.v2.provider.paypal.client.PayPalVaultClient;
+import com.nebp.pginterface.v2.provider.paypal.config.PayPalProperties;
+import com.nebp.pginterface.v2.provider.paypal.config.PayPalRestClientConfig;
 import com.nebp.pginterface.v2.provider.stripe.client.StripePaymentIntentClient;
 import com.nebp.pginterface.v2.provider.stripe.client.StripePaymentMethodClient;
 import com.nebp.pginterface.v2.provider.stripe.config.StripeProperties;
@@ -69,6 +75,9 @@ class PgContextBindingTest {
 
     @Autowired
     private NaverPayProperties naverPayProperties;
+
+    @Autowired
+    private PayPalProperties payPalProperties;
 
     /**
      * 고정 인증 키 프로퍼티 없이도 각 프로바이더의 {@link RestClient} 및 클라이언트 Bean이
@@ -153,10 +162,23 @@ class PgContextBindingTest {
         assertThat(naverPayProperties.partnerPrefix()).isEqualTo(NaverPayProperties.DEFAULT_PARTNER_PREFIX);
         assertThat(naverPayProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(naverPayProperties.readTimeout()).isEqualTo(Duration.ofSeconds(60));
+
+        assertThat(context.getBean("payPalRestClient", RestClient.class)).isNotNull();
+        assertThat(context.getBean("payPalAuthClient", PayPalAuthClient.class)).isNotNull();
+        assertThat(context.getBean("payPalOrderClient", PayPalOrderClient.class)).isNotNull();
+        assertThat(context.getBean("payPalPaymentClient", PayPalPaymentClient.class)).isNotNull();
+        assertThat(context.getBean("payPalVaultClient", PayPalVaultClient.class)).isNotNull();
+
+        assertThat(payPalProperties.baseUrl()).isEqualTo(PayPalProperties.DEFAULT_BASE_URL);
+        assertThat(payPalProperties.sandboxBaseUrl()).isEqualTo(PayPalProperties.SANDBOX_BASE_URL);
+        assertThat(payPalProperties.environment()).isEqualTo(EndpointEnvironment.LIVE);
+        assertThat(payPalProperties.preferRepresentation()).isEqualTo(PayPalProperties.DEFAULT_PREFER_REPRESENTATION);
+        assertThat(payPalProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(payPalProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
     }
 
     /**
-     * 운영/샌드박스 엔드포인트가 분리된 프로바이더(Worldpay Access, Worldpay WPG, Checkout.com, Naver Pay)에서
+     * 운영/샌드박스 엔드포인트가 분리된 프로바이더(Worldpay Access, Worldpay WPG, Checkout.com, Naver Pay, PayPal)에서
      * {@code environment=sandbox} 설정만으로 기본 활성 URL이 각 샌드박스 URL로 전환되는지 검증합니다.
      */
     @Test
@@ -166,13 +188,15 @@ class PgContextBindingTest {
                         WorldpayAccessRestClientConfig.class,
                         WorldpayWpgRestClientConfig.class,
                         CheckoutComRestClientConfig.class,
-                        NaverPayRestClientConfig.class
+                        NaverPayRestClientConfig.class,
+                        PayPalRestClientConfig.class
                 )
                 .withPropertyValues(
                         "nebp.pg.v2.worldpayaccess.environment=SANDBOX",
                         "nebp.pg.v2.worldpaywpg.environment=sandbox",
                         "nebp.pg.v2.checkoutcom.environment=SANDBOX",
-                        "nebp.pg.v2.naverpay.environment=SANDBOX"
+                        "nebp.pg.v2.naverpay.environment=SANDBOX",
+                        "nebp.pg.v2.paypal.environment=SANDBOX"
                 )
                 .run(runnerContext -> {
                     assertThat(runnerContext).hasNotFailed();
@@ -195,6 +219,11 @@ class PgContextBindingTest {
                     assertThat(npay.environment()).isEqualTo(EndpointEnvironment.SANDBOX);
                     assertThat(npay.activeBaseUrl()).isEqualTo("https://dev-pay.paygate.naver.com");
                     assertThat(npay.liveBaseUrl()).isEqualTo("https://pay.paygate.naver.com");
+
+                    PayPalProperties paypal = runnerContext.getBean(PayPalProperties.class);
+                    assertThat(paypal.environment()).isEqualTo(EndpointEnvironment.SANDBOX);
+                    assertThat(paypal.activeBaseUrl()).isEqualTo("https://api-m.sandbox.paypal.com");
+                    assertThat(paypal.liveBaseUrl()).isEqualTo("https://api-m.paypal.com");
                 });
     }
 

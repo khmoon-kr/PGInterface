@@ -56,6 +56,22 @@ import com.nebp.pginterface.v2.provider.omise.request.OmiseChargeCreateRequest;
 import com.nebp.pginterface.v2.provider.omise.request.OmiseCustomerCreateRequest;
 import com.nebp.pginterface.v2.provider.omise.request.OmiseCustomerUpdateRequest;
 import com.nebp.pginterface.v2.provider.omise.request.OmiseRefundCreateRequest;
+import com.nebp.pginterface.v2.provider.paypal.client.PayPalAuthClient;
+import com.nebp.pginterface.v2.provider.paypal.client.PayPalOrderClient;
+import com.nebp.pginterface.v2.provider.paypal.client.PayPalPaymentClient;
+import com.nebp.pginterface.v2.provider.paypal.client.PayPalVaultClient;
+import com.nebp.pginterface.v2.provider.paypal.config.PayPalAuth;
+import com.nebp.pginterface.v2.provider.paypal.config.PayPalProperties;
+import com.nebp.pginterface.v2.provider.paypal.exception.PayPalApiException;
+import com.nebp.pginterface.v2.provider.paypal.request.PayPalAuthorizationCaptureRequest;
+import com.nebp.pginterface.v2.provider.paypal.request.PayPalOAuthTokenRequest;
+import com.nebp.pginterface.v2.provider.paypal.request.PayPalOrderActionRequest;
+import com.nebp.pginterface.v2.provider.paypal.request.PayPalOrderCreateRequest;
+import com.nebp.pginterface.v2.provider.paypal.request.PayPalOrderUpdateRequest;
+import com.nebp.pginterface.v2.provider.paypal.request.PayPalPaymentTokenCreateRequest;
+import com.nebp.pginterface.v2.provider.paypal.request.PayPalReauthorizeRequest;
+import com.nebp.pginterface.v2.provider.paypal.request.PayPalRefundRequest;
+import com.nebp.pginterface.v2.provider.paypal.request.PayPalSetupTokenCreateRequest;
 import com.nebp.pginterface.v2.provider.stripe.client.StripePaymentIntentClient;
 import com.nebp.pginterface.v2.provider.stripe.client.StripePaymentMethodClient;
 import com.nebp.pginterface.v2.provider.stripe.config.StripeProperties;
@@ -132,6 +148,7 @@ public class PlaygroundExecutionService {
 
     private final RestClient tossPaymentsRestClient;
     private final RestClient naverPayRestClient;
+    private final RestClient payPalRestClient;
     private final RestClient worldpayAccessRestClient;
     private final RestClient worldpayWpgRestClient;
     private final RestClient checkoutComRestClient;
@@ -141,6 +158,11 @@ public class PlaygroundExecutionService {
     private final NaverPayProperties naverPayProperties;
     private final NaverPayPaymentClient naverPayPaymentClientBean;
     private final NaverPayRecurrentClient naverPayRecurrentClientBean;
+    private final PayPalProperties payPalProperties;
+    private final PayPalAuthClient payPalAuthClientBean;
+    private final PayPalOrderClient payPalOrderClientBean;
+    private final PayPalPaymentClient payPalPaymentClientBean;
+    private final PayPalVaultClient payPalVaultClientBean;
     private final WorldpayAccessProperties worldpayAccessProperties;
     private final WorldpayAccessPaymentClient worldpayAccessPaymentClientBean;
     private final WorldpayAccessManagementClient worldpayAccessManagementClientBean;
@@ -157,6 +179,7 @@ public class PlaygroundExecutionService {
             MockWireRegistry mockWireRegistry,
             @Qualifier("tossPaymentsRestClient") RestClient tossPaymentsRestClient,
             @Qualifier("naverPayRestClient") RestClient naverPayRestClient,
+            @Qualifier("payPalRestClient") RestClient payPalRestClient,
             @Qualifier("worldpayAccessRestClient") RestClient worldpayAccessRestClient,
             @Qualifier("worldpayWpgRestClient") RestClient worldpayWpgRestClient,
             @Qualifier("checkoutComRestClient") RestClient checkoutComRestClient,
@@ -165,6 +188,11 @@ public class PlaygroundExecutionService {
             NaverPayProperties naverPayProperties,
             NaverPayPaymentClient naverPayPaymentClientBean,
             NaverPayRecurrentClient naverPayRecurrentClientBean,
+            PayPalProperties payPalProperties,
+            PayPalAuthClient payPalAuthClientBean,
+            PayPalOrderClient payPalOrderClientBean,
+            PayPalPaymentClient payPalPaymentClientBean,
+            PayPalVaultClient payPalVaultClientBean,
             WorldpayAccessProperties worldpayAccessProperties,
             WorldpayAccessPaymentClient worldpayAccessPaymentClientBean,
             WorldpayAccessManagementClient worldpayAccessManagementClientBean,
@@ -180,6 +208,7 @@ public class PlaygroundExecutionService {
         this.mockWireRegistry = mockWireRegistry;
         this.tossPaymentsRestClient = tossPaymentsRestClient;
         this.naverPayRestClient = naverPayRestClient;
+        this.payPalRestClient = payPalRestClient;
         this.worldpayAccessRestClient = worldpayAccessRestClient;
         this.worldpayWpgRestClient = worldpayWpgRestClient;
         this.checkoutComRestClient = checkoutComRestClient;
@@ -188,6 +217,11 @@ public class PlaygroundExecutionService {
         this.naverPayProperties = naverPayProperties;
         this.naverPayPaymentClientBean = naverPayPaymentClientBean;
         this.naverPayRecurrentClientBean = naverPayRecurrentClientBean;
+        this.payPalProperties = payPalProperties;
+        this.payPalAuthClientBean = payPalAuthClientBean;
+        this.payPalOrderClientBean = payPalOrderClientBean;
+        this.payPalPaymentClientBean = payPalPaymentClientBean;
+        this.payPalVaultClientBean = payPalVaultClientBean;
         this.worldpayAccessProperties = worldpayAccessProperties;
         this.worldpayAccessPaymentClientBean = worldpayAccessPaymentClientBean;
         this.worldpayAccessManagementClientBean = worldpayAccessManagementClientBean;
@@ -343,6 +377,11 @@ public class PlaygroundExecutionService {
                         : null;
                 yield new ResolvedTarget(false, sdkEnv.name(), sdkEnv, false, partner, url);
             }
+            case "paypal" -> {
+                EndpointEnvironment sdkEnv = parseSdkEnvironment(envInput);
+                String url = requireHttpsUrl(payPalProperties.resolveBaseUrl(sdkEnv));
+                yield new ResolvedTarget(false, sdkEnv.name(), sdkEnv, false, null, url);
+            }
             case "worldpayaccess" -> {
                 EndpointEnvironment sdkEnv = parseSdkEnvironment(envInput);
                 String url = requireHttpsUrl(worldpayAccessProperties.resolveBaseUrl(sdkEnv));
@@ -412,12 +451,131 @@ public class PlaygroundExecutionService {
         return switch (cmd.pgId()) {
             case "tosspayments" -> dispatchTossPayments(cmd.apiId(), target.effectiveBaseUrl(), authInput, params, idem, json);
             case "naverpay" -> dispatchNaverPay(cmd.apiId(), target, authInput, params, idem, json);
+            case "paypal" -> dispatchPayPal(cmd.apiId(), target, authInput, params, idem, json);
             case "worldpayaccess" -> dispatchWorldpayAccess(cmd.apiId(), target, authInput, params, json);
             case "worldpaywpg" -> dispatchWorldpayWpg(cmd.apiId(), target, authInput, idem, cmd.extraParam(), json);
             case "checkoutcom" -> dispatchCheckoutCom(cmd.apiId(), target, authInput, params, idem, json);
             case "omise" -> dispatchOmise(cmd.apiId(), target.effectiveBaseUrl(), authInput, params, json);
             case "stripe" -> dispatchStripe(cmd.apiId(), target.effectiveBaseUrl(), authInput, params, idem, json);
             default -> throw new IllegalArgumentException("지원하지 않는 PG 식별자입니다: " + cmd.pgId());
+        };
+    }
+
+    private Object dispatchPayPal(
+            String apiId,
+            ResolvedTarget target,
+            AuthInput authInput,
+            Map<String, String> params,
+            String idem,
+            String json
+    ) throws JsonProcessingException {
+        PayPalAuthClient authClient;
+        PayPalOrderClient orderClient;
+        PayPalPaymentClient paymentClient;
+        PayPalVaultClient vaultClient;
+        if (target.mockMode()) {
+            String mockUrl = target.effectiveBaseUrl();
+            RestClient rc = payPalRestClient.mutate().baseUrl(mockUrl).build();
+            PayPalProperties props = new PayPalProperties(
+                    mockUrl,
+                    mockUrl,
+                    EndpointEnvironment.LIVE,
+                    payPalProperties.preferRepresentation(),
+                    payPalProperties.connectTimeout(),
+                    payPalProperties.readTimeout()
+            );
+            authClient = new PayPalAuthClient(rc, props, objectMapper);
+            orderClient = new PayPalOrderClient(rc, props, objectMapper);
+            paymentClient = new PayPalPaymentClient(rc, props, objectMapper);
+            vaultClient = new PayPalVaultClient(rc, props, objectMapper);
+        } else if (target.customUrlOverride()) {
+            authClient = payPalAuthClientBean.withBaseUrl(target.effectiveBaseUrl());
+            orderClient = payPalOrderClientBean.withBaseUrl(target.effectiveBaseUrl());
+            paymentClient = payPalPaymentClientBean.withBaseUrl(target.effectiveBaseUrl());
+            vaultClient = payPalVaultClientBean.withBaseUrl(target.effectiveBaseUrl());
+        } else {
+            authClient = payPalAuthClientBean.forEnvironment(target.sdkEnvironment());
+            orderClient = payPalOrderClientBean.forEnvironment(target.sdkEnvironment());
+            paymentClient = payPalPaymentClientBean.forEnvironment(target.sdkEnvironment());
+            vaultClient = payPalVaultClientBean.forEnvironment(target.sdkEnvironment());
+        }
+
+        if ("paypal.issueToken".equals(apiId)) {
+            BasicAuth basicAuth = PayPalAuth.clientCredentials(
+                    defaultIfBlank(authInput.username(), "AePayPalMockClientId2026"),
+                    defaultIfBlank(authInput.password(), "EPayPalMockClientSecret2026")
+            );
+            return authClient.issueToken(basicAuth, parseBody(json, PayPalOAuthTokenRequest.class));
+        }
+
+        HttpAuth bearerAuth = PayPalAuth.bearerWithContext(
+                defaultIfBlank(authInput.bearerToken(), "A21AA_MOCK_PAYPAL_SERVER_ACCESS_TOKEN_2026"),
+                authInput.extraHeaderValue(),
+                null,
+                null
+        );
+
+        return switch (apiId) {
+            case "paypal.createOrder" ->
+                    orderClient.createOrder(bearerAuth, parseBody(json, PayPalOrderCreateRequest.class), idem);
+            case "paypal.getOrder" ->
+                    orderClient.getOrder(bearerAuth, params.get("orderId"));
+            case "paypal.updateOrder" -> {
+                orderClient.updateOrder(bearerAuth, params.get("orderId"), parseBody(json, PayPalOrderUpdateRequest.class));
+                yield Map.of("httpStatus", 204, "status", "NO_CONTENT", "operation", apiId);
+            }
+            case "paypal.authorizeOrder" ->
+                    orderClient.authorizeOrder(
+                            bearerAuth, params.get("orderId"), parseOptionalBody(json, PayPalOrderActionRequest.class), idem);
+            case "paypal.captureOrder" ->
+                    orderClient.captureOrder(
+                            bearerAuth, params.get("orderId"), parseOptionalBody(json, PayPalOrderActionRequest.class), idem);
+            case "paypal.getAuthorization" ->
+                    paymentClient.getAuthorization(bearerAuth, params.get("authorizationId"));
+            case "paypal.captureAuthorization" ->
+                    paymentClient.captureAuthorization(
+                            bearerAuth,
+                            params.get("authorizationId"),
+                            parseOptionalBody(json, PayPalAuthorizationCaptureRequest.class),
+                            idem
+                    );
+            case "paypal.reauthorizeAuthorization" ->
+                    paymentClient.reauthorizeAuthorization(
+                            bearerAuth,
+                            params.get("authorizationId"),
+                            parseOptionalBody(json, PayPalReauthorizeRequest.class),
+                            idem
+                    );
+            case "paypal.voidAuthorization" -> {
+                paymentClient.voidAuthorization(bearerAuth, params.get("authorizationId"), idem);
+                yield Map.of("httpStatus", 204, "status", "NO_CONTENT", "operation", apiId);
+            }
+            case "paypal.getCapture" ->
+                    paymentClient.getCapture(bearerAuth, params.get("captureId"));
+            case "paypal.refundCapture" ->
+                    paymentClient.refundCapture(
+                            bearerAuth,
+                            params.get("captureId"),
+                            parseOptionalBody(json, PayPalRefundRequest.class),
+                            idem
+                    );
+            case "paypal.getRefund" ->
+                    paymentClient.getRefund(bearerAuth, params.get("refundId"));
+            case "paypal.createSetupToken" ->
+                    vaultClient.createSetupToken(bearerAuth, parseBody(json, PayPalSetupTokenCreateRequest.class), idem);
+            case "paypal.getSetupToken" ->
+                    vaultClient.getSetupToken(bearerAuth, params.get("setupTokenId"));
+            case "paypal.createPaymentToken" ->
+                    vaultClient.createPaymentToken(bearerAuth, parseBody(json, PayPalPaymentTokenCreateRequest.class), idem);
+            case "paypal.getPaymentToken" ->
+                    vaultClient.getPaymentToken(bearerAuth, params.get("paymentTokenId"));
+            case "paypal.listCustomerPaymentTokens" ->
+                    vaultClient.listCustomerPaymentTokens(bearerAuth, params.get("customerId"));
+            case "paypal.deletePaymentToken" -> {
+                vaultClient.deletePaymentToken(bearerAuth, params.get("paymentTokenId"));
+                yield Map.of("httpStatus", 204, "status", "NO_CONTENT", "operation", apiId);
+            }
+            default -> throw new IllegalArgumentException("알 수 없는 PayPal API: " + apiId);
         };
     }
 
@@ -849,6 +1007,13 @@ public class PlaygroundExecutionService {
         return objectMapper.readValue(json, dtoType);
     }
 
+    private <T> T parseOptionalBody(String json, Class<T> dtoType) throws JsonProcessingException {
+        if (!StringUtils.hasText(json)) {
+            return null;
+        }
+        return objectMapper.readValue(json, dtoType);
+    }
+
     private static String defaultIfBlank(String value, String fallback) {
         return StringUtils.hasText(value) ? value.trim() : fallback;
     }
@@ -875,6 +1040,11 @@ public class PlaygroundExecutionService {
             details.put("idempotencyKey", npayEx.getIdempotencyKey());
             details.put("businessReplyError", npayEx.isBusinessReplyError());
             details.put("idempotentConflict", npayEx.isIdempotentConflict());
+        } else if (apiEx instanceof PayPalApiException ppEx) {
+            details.put("knownErrorCode", ppEx.resolveKnownErrorCode().name());
+            details.put("errorName", ppEx.getErrorName());
+            details.put("paypalDebugId", ppEx.getDebugId());
+            details.put("details", ppEx.getDetails());
         } else if (apiEx instanceof WorldpayAccessApiException wpEx) {
             details.put("wpCorrelationId", wpEx.getCorrelationId());
             details.put("validationErrors", wpEx.getValidationErrors());

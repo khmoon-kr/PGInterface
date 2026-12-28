@@ -38,7 +38,7 @@ class PgPlaygroundIntegrationTest {
     private PlaygroundExecutionService executionService;
 
     @Test
-    void servesIndexHtmlAndExecutesAll75ApisAndAllPresetsEndToEnd() {
+    void servesIndexHtmlAndExecutesAll94ApisAndAllPresetsEndToEnd() {
         ResponseEntity<String> indexPage = restTemplate.getForEntity("/", String.class);
         assertThat(indexPage.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(indexPage.getBody()).contains("PGInterface E2E API Playground");
@@ -52,9 +52,9 @@ class PgPlaygroundIntegrationTest {
         );
         assertThat(catalogResp.getStatusCode()).isEqualTo(HttpStatus.OK);
         List<PgProviderSpec> catalog = catalogResp.getBody();
-        assertThat(catalog).hasSize(7);
+        assertThat(catalog).hasSize(8);
 
-        Set<String> urlSeparatedPgs = Set.of("naverpay", "worldpayaccess", "worldpaywpg", "checkoutcom");
+        Set<String> urlSeparatedPgs = Set.of("naverpay", "paypal", "worldpayaccess", "worldpaywpg", "checkoutcom");
         int totalApis = 0;
         for (PgProviderSpec pg : catalog) {
             assertThat(pg.separateEnvironmentUrls())
@@ -63,6 +63,7 @@ class PgPlaygroundIntegrationTest {
             String extraHeader = switch (pg.id()) {
                 case "stripe" -> "acct_1ConnectTest";
                 case "naverpay" -> "chain_group_kr_01";
+                case "paypal" -> "EBP_MP_BN_CODE";
                 default -> "";
             };
             AuthInput auth = new AuthInput(
@@ -152,14 +153,43 @@ class PgPlaygroundIntegrationTest {
                                 .contains("recurrentId=[MASKED]")
                                 .doesNotContain("20261228RE_MOCK_KEY_01");
                     }
+                    if ("paypal.issueToken".equals(api.id()) && "sdk_v6_client_token".equals(preset.id())) {
+                        assertThat(result.capturedMockWire().contentType())
+                                .contains("application/x-www-form-urlencoded");
+                        assertThat(result.capturedMockWire().rawBody())
+                                .contains("response_type=client_token")
+                                .contains("intent=sdk_init");
+                        assertThat(result.dtoToString())
+                                .contains("accessToken=[MASKED]")
+                                .doesNotContain("A21AA_MOCK_PAYPAL_TOKEN_20261228");
+                    }
+                    if ("paypal.getPaymentToken".equals(api.id())) {
+                        assertThat(result.capturedMockWire().path())
+                                .isEqualTo("/v3/vault/payment-tokens/[MASKED]");
+                        assertThat(result.dtoToString())
+                                .contains("id=[MASKED]")
+                                .doesNotContain("vault_pm_tok_mock_20261228");
+                    }
                 }
             }
         }
-        assertThat(totalApis).isEqualTo(75);
+        assertThat(totalApis).isEqualTo(94);
     }
 
     @Test
     void resolvesLiveAndSandboxAndSubdomainEndpointsAcrossProviders() {
+        ResolvedTarget ppSandbox = executionService.resolveTargetEndpoint(
+                new PlaygroundExecuteCommand("paypal", "paypal.createOrder", "LIVE", "SANDBOX", null, "SUCCESS", null, null, Map.of(), null, null, "{}"),
+                18080, "pp1");
+        assertThat(ppSandbox.resolvedEnvironment()).isEqualTo("SANDBOX");
+        assertThat(ppSandbox.effectiveBaseUrl()).isEqualTo("https://api-m.sandbox.paypal.com");
+
+        ResolvedTarget ppLive = executionService.resolveTargetEndpoint(
+                new PlaygroundExecuteCommand("paypal", "paypal.createOrder", "LIVE", "LIVE", null, "SUCCESS", null, null, Map.of(), null, null, "{}"),
+                18080, "pp2");
+        assertThat(ppLive.resolvedEnvironment()).isEqualTo("LIVE");
+        assertThat(ppLive.effectiveBaseUrl()).isEqualTo("https://api-m.paypal.com");
+
         ResolvedTarget npaySandbox = executionService.resolveTargetEndpoint(
                 new PlaygroundExecuteCommand("naverpay", "naverpay.applyPayment", "LIVE", "SANDBOX", "partner-01", "SUCCESS", null, null, Map.of(), null, null, "{}"),
                 18080, "np1");
@@ -240,6 +270,30 @@ class PgPlaygroundIntegrationTest {
 
     @Test
     void surfacesStructuredPgApiExceptionsAndFailFastValidationErrors() {
+        // -1. PayPal 422 UNPROCESSABLE_ENTITY (details[0].issue = INSTRUMENT_DECLINED) -> PayPalApiException
+        PlaygroundExecuteCommand ppErrorCmd = new PlaygroundExecuteCommand(
+                "paypal",
+                "paypal.captureOrder",
+                "MOCK",
+                "ERROR_4XX",
+                null,
+                new AuthInput("", "", "A21AA_MOCK_TOKEN", ""),
+                Map.of("orderId", "5O190127TN364715T"),
+                null,
+                null,
+                "{}"
+        );
+        PlaygroundExecuteResult ppErr =
+                restTemplate.postForObject("/api/playground/execute", ppErrorCmd, PlaygroundExecuteResult.class);
+        assertThat(ppErr).isNotNull();
+        assertThat(ppErr.outcomeType()).isEqualTo("PG_API_ERROR");
+        assertThat(ppErr.statusCode()).isEqualTo(422);
+        assertThat(ppErr.javaReturnOrExceptionType()).isEqualTo("PayPalApiException");
+        assertThat(ppErr.exceptionDetails())
+                .containsEntry("errorCode", "INSTRUMENT_DECLINED")
+                .containsEntry("errorName", "UNPROCESSABLE_ENTITY")
+                .containsEntry("paypalDebugId", "pp-debug-err-422-20261228");
+
         // 0. Naver Pay HTTP 200 {"code":"Fail","error":{"type":"insufficient_funds"}} -> NaverPayApiException
         PlaygroundExecuteCommand npayErrorCmd = new PlaygroundExecuteCommand(
                 "naverpay",

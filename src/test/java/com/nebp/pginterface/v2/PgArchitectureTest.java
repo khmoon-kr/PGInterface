@@ -225,6 +225,17 @@ class PgArchitectureTest {
                     .should().haveSimpleNameStartingWith("NaverPay");
 
     /**
+     * 페이팔(PayPal) 프로바이더의 네이밍 일관성을 위해
+     * {@code v2.provider.paypal..} 패키지의 모든 최상위 타입 이름이 {@code PayPal}로
+     * 시작하는지 검증합니다.
+     */
+    @ArchTest
+    static final ArchRule payPalProviderTypesMustStartWithPayPal =
+            classes().that().resideInAPackage("..v2.provider.paypal..")
+                    .and(topLevelClasses())
+                    .should().haveSimpleNameStartingWith("PayPal");
+
+    /**
      * 도메인·공급사 독립적인 코어 계층({@code v2.core..})의 모든 타입 이름에
      * 불필요한 {@code Pg} 또는 {@code Provider} 접두사가 포함되지 않았는지 검증합니다.
      */
