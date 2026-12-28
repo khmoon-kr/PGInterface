@@ -6,7 +6,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 /**
- * 6개 PG 프로바이더(TossPayments, Worldpay Access, Worldpay WPG, Checkout.com, Omise, Stripe)의
+ * 7개 PG 프로바이더(TossPayments, Naver Pay, Worldpay Access, Worldpay WPG, Checkout.com, Omise, Stripe)의
  * 공식 응답 스키마와 동일한 Mock PG 응답을 생성하는 헬퍼 클래스입니다.
  */
 final class MockPgResponses {
@@ -24,6 +24,7 @@ final class MockPgResponses {
     ) {
         return switch (pgId) {
             case "tosspayments" -> tossPayments(method, subPath, outcome);
+            case "naverpay" -> naverPay(subPath, outcome);
             case "worldpayaccess" -> worldpayAccess(method, subPath, outcome, mockPgBaseUrl);
             case "worldpaywpg" -> worldpayWpg(rawBody, outcome);
             case "checkoutcom" -> checkoutCom(method, subPath, outcome);
@@ -667,9 +668,271 @@ final class MockPgResponses {
         ), headers, HttpStatus.OK);
     }
 
+    private static ResponseEntity<String> naverPay(String subPath, String outcome) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("X-NaverPay-Idempotency-Key", "idem-npay-mock-20261228");
+
+        if ("ERROR_4XX".equals(outcome)) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "Fail",
+                      "message": "계좌 잔액 또는 카드 한도가 부족합니다.",
+                      "error": {
+                        "type": "insufficient_funds"
+                      }
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if ("ERROR_5XX".equals(outcome)) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "MaintenanceOngoing",
+                      "message": "네이버페이 또는 제휴 금융사 정기점검 중입니다."
+                    }
+                    """, headers, HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        if (subPath.endsWith("/payments/v2/reserve")) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "Success",
+                      "message": "성공",
+                      "body": {
+                        "reserveId": "NPAY_RES_20261228_01"
+                      }
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if (subPath.endsWith("/payments/v1/cancel")) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "Success",
+                      "message": "성공",
+                      "body": {
+                        "paymentId": "20261228NP100001",
+                        "payHistId": "20261228NP_CANCEL_01",
+                        "primaryPayMeans": "CARD",
+                        "primaryPayCancelAmount": 15000,
+                        "primaryPayRestAmount": 0,
+                        "npointCancelAmount": 0,
+                        "npointRestAmount": 0,
+                        "totalRestAmount": 0,
+                        "taxScopeAmount": 15000,
+                        "taxExScopeAmount": 0,
+                        "taxScopeRestAmount": 0,
+                        "taxExScopeRestAmount": 0,
+                        "cancelYmdt": "20261228102000"
+                      }
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if (subPath.contains("/payments/v2.3/list/history")) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "Success",
+                      "message": "성공",
+                      "body": {
+                        "list": [
+                          {
+                            "paymentId": "20261228NP100001",
+                            "payHistId": "20261228NP100002",
+                            "merchantId": "npay_merchant_kr_01",
+                            "merchantName": "EBP 스토어",
+                            "merchantPayKey": "ORD-NPAY-20261228-01",
+                            "merchantUserKey": "USER-HASH-NPAY-01",
+                            "admissionTypeCode": "01",
+                            "admissionYmdt": "20261228101500",
+                            "tradeConfirmYmdt": "20261228101502",
+                            "admissionState": "SUCCESS",
+                            "totalPayAmount": 15000,
+                            "applyPayAmount": 15000,
+                            "primaryPayAmount": 15000,
+                            "npointPayAmount": 0,
+                            "primaryPayMeans": "CARD",
+                            "cardCorpCode": "C0",
+                            "cardNo": "4658-****-****-1234",
+                            "cardAuthNo": "99881234",
+                            "cardInstCount": 0,
+                            "productName": "EBP 프리미엄 무선청소기",
+                            "taxScopeAmount": 15000,
+                            "taxExScopeAmount": 0,
+                            "settleExpected": true,
+                            "settleInfo": {
+                              "totalCommissionAmount": 330,
+                              "primaryPayCommissionAmount": 330
+                            }
+                          }
+                        ],
+                        "totalCount": 1,
+                        "responseCount": 1,
+                        "totalPageCount": 1,
+                        "currentPageNumber": 1
+                      }
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if (subPath.endsWith("/payments/v2/receipt/cash-amount")) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "Success",
+                      "message": "성공",
+                      "body": [
+                        {
+                          "paymentId": "20261228NP100001",
+                          "resultCode": "Success",
+                          "resultMessage": "성공",
+                          "cashReceiptAmount": {
+                            "totalCashAmount": 15000,
+                            "supplyCashAmount": 13637,
+                            "vatCashAmount": 1363,
+                            "taxFreeCashAmount": 0,
+                            "primaryCashAmount": 15000,
+                            "npointCashAmount": 0
+                          }
+                        }
+                      ]
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if (subPath.endsWith("/payments/v1/purchase-confirm")) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "Success",
+                      "message": "성공",
+                      "body": {
+                        "paymentId": "20261228NP100001",
+                        "confirmTime": "20261228103000"
+                      }
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if (subPath.endsWith("/recurrent/regist/v1/reserve")) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "Success",
+                      "message": "성공",
+                      "body": {
+                        "reserveId": "NPAY_REG_RES_20261228_01"
+                      }
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if (subPath.endsWith("/recurrent/regist/v1/approval")) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "Success",
+                      "message": "성공",
+                      "body": {
+                        "reserveId": "NPAY_REG_RES_20261228_01",
+                        "tempReceiptId": "TEMP_RCPT_20261228_SECRET_01",
+                        "recurrentId": "20261228RE_MOCK_KEY_01",
+                        "productCode": "EBP-SUB-PLAN-PRO",
+                        "merchantUserId": "USER-HASH-NPAY-01",
+                        "userIdentifier": "t1GLYqqJ05MnViYdR/GdMDpzdocRclgTL4mBLn0R1Ls=",
+                        "userEmail": "member@example.com"
+                      }
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if (subPath.endsWith("/recurrent/expire/v1/request")) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "Success",
+                      "message": "성공",
+                      "body": {
+                        "recurrentId": "20261228RE_MOCK_KEY_01"
+                      }
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if (subPath.endsWith("/recurrent/v1/list")) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "Success",
+                      "message": "성공",
+                      "body": {
+                        "list": [
+                          {
+                            "recurrentId": "20261228RE_MOCK_KEY_01",
+                            "productCode": "EBP-SUB-PLAN-PRO",
+                            "naverPointUse": "Y",
+                            "primaryPayMeans": "CARD",
+                            "primaryPayMeansCorpCd": "C0",
+                            "primaryPayMeansNo": "4658-****-****-1234",
+                            "recurrentState": "VALID",
+                            "registYmdt": "20261228100000"
+                          }
+                        ],
+                        "totalCount": 1,
+                        "responseCount": 1,
+                        "totalPageCount": 1,
+                        "currentPageNumber": 1
+                      }
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if (subPath.endsWith("/recurrent/pay/v3/reserve")) {
+            return new ResponseEntity<>("""
+                    {
+                      "code": "Success",
+                      "message": "성공",
+                      "body": {
+                        "recurrentId": "20261228RE_MOCK_KEY_01",
+                        "paymentId": "20261228NP_REC_100001"
+                      }
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        boolean recurrentPay = subPath.endsWith("/recurrent/pay/v3/approval");
+        return new ResponseEntity<>("""
+                {
+                  "code": "Success",
+                  "message": "성공",
+                  "body": {
+                    "recurrentId": %s,
+                    "paymentId": "%s",
+                    "detail": {
+                      "paymentId": "%s",
+                      "payHistId": "20261228NP_HIST_01",
+                      "merchantId": "npay_merchant_kr_01",
+                      "merchantName": "EBP 스토어",
+                      "merchantPayKey": "%s",
+                      "merchantUserKey": "USER-HASH-NPAY-01",
+                      "admissionTypeCode": "%s",
+                      "admissionYmdt": "20261228101500",
+                      "tradeConfirmYmdt": "20261228101502",
+                      "admissionState": "SUCCESS",
+                      "totalPayAmount": %d,
+                      "applyPayAmount": %d,
+                      "primaryPayAmount": %d,
+                      "npointPayAmount": 0,
+                      "primaryPayMeans": "CARD",
+                      "cardCorpCode": "C0",
+                      "cardNo": "4658-****-****-1234",
+                      "cardAuthNo": "99881234",
+                      "productName": "%s",
+                      "userIdentifier": "t1GLYqqJ05MnViYdR/GdMDpzdocRclgTL4mBLn0R1Ls=",
+                      "settleExpected": true
+                    }
+                  }
+                }
+                """.formatted(
+                recurrentPay ? "\"20261228RE_MOCK_KEY_01\"" : "null",
+                recurrentPay ? "20261228NP_REC_100001" : "20261228NP100001",
+                recurrentPay ? "20261228NP_REC_100001" : "20261228NP100001",
+                recurrentPay ? "ORD-NPAY-REC-20261228-01" : "ORD-NPAY-20261228-01",
+                recurrentPay ? "03" : "01",
+                recurrentPay ? 9900 : 15000,
+                recurrentPay ? 9900 : 15000,
+                recurrentPay ? 9900 : 15000,
+                recurrentPay ? "EBP 프로 멤버십 정기구독 1회차" : "EBP 프리미엄 무선청소기"
+        ), headers, HttpStatus.OK);
+    }
+
     private static ResponseEntity<String> json(HttpStatus status, String body) {
         return ResponseEntity.status(status)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(body);
     }
 }
+

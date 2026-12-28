@@ -67,6 +67,13 @@ nebp:
         base-url: https://api.tosspayments.com
         connect-timeout: 5s
         read-timeout: 60s
+      naverpay:
+        base-url: https://pay.paygate.naver.com
+        sandbox-base-url: https://dev-pay.paygate.naver.com
+        environment: LIVE # 또는 SANDBOX
+        partner-prefix: naverpay-partner
+        connect-timeout: 5s
+        read-timeout: 60s
       worldpayaccess:
         base-url: https://access.worldpay.com
         sandbox-base-url: https://try.access.worldpay.com
@@ -91,6 +98,7 @@ PG사마다 운영과 테스트(샌드박스) 환경을 구분하는 방식이 �
 
 | PG 프로바이더 | 운영(Live) URL | 샌드박스(Sandbox) URL | 환경 구분 방식 |
 |---|---|---|---|
+| **Naver Pay** | `https://pay.paygate.naver.com` | `https://dev-pay.paygate.naver.com` | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)` / `.forPartner(...)`) |
 | **Worldpay Access** | `https://access.worldpay.com` | `https://try.access.worldpay.com` | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)`) |
 | **Worldpay WPG** | `https://secure.worldpay.com` | `https://secure-test.worldpay.com` | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)`) |
 | **Checkout.com** | `https://api.checkout.com` (`{prefix}.api.checkout.com`) | `https://api.sandbox.checkout.com` (`{prefix}.api.sandbox.checkout.com`) | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)` / `.forSubdomain(...)`) |
@@ -102,6 +110,11 @@ PG사마다 운영과 테스트(샌드박스) 환경을 구분하는 방식이 �
 
 ```java
 EndpointEnvironment env = EndpointEnvironment.ofSandbox(store.isSandbox());
+
+// 0) Naver Pay: SANDBOX → https://dev-pay.paygate.naver.com / LIVE → https://pay.paygate.naver.com
+NaverPayApplyResponse npayRes = naverPayPaymentClient
+        .forEnvironment(env)
+        .applyPayment(naverPayAuth, NaverPayApplyRequest.of(paymentId), orderId);
 
 // 1) Worldpay Access: SANDBOX → https://try.access.worldpay.com / LIVE → https://access.worldpay.com
 WorldpayAccessPaymentResponse wpRes = worldpayAccessPaymentClient

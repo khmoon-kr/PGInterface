@@ -4,6 +4,7 @@ import com.nebp.pginterface.playground.capture.MockWireRegistry;
 import com.nebp.pginterface.playground.capture.MockWireRegistry.CapturedWire;
 import com.nebp.pginterface.v2.core.support.SensitiveDataMasker;
 import com.nebp.pginterface.v2.provider.checkoutcom.CheckoutComMasking;
+import com.nebp.pginterface.v2.provider.naverpay.NaverPayMasking;
 import com.nebp.pginterface.v2.provider.omise.OmiseMasking;
 import com.nebp.pginterface.v2.provider.stripe.StripeMasking;
 import com.nebp.pginterface.v2.provider.tosspayments.TossPaymentsMasking;
@@ -79,6 +80,7 @@ public class MockPgController {
     private static SensitiveDataMasker resolveMasker(String pgId) {
         return switch (pgId) {
             case "tosspayments" -> TossPaymentsMasking.MASKER;
+            case "naverpay" -> NaverPayMasking.MASKER;
             case "worldpayaccess" -> WorldpayAccessMasking.MASKER;
             case "worldpaywpg" -> WorldpayWpgMasking.MASKER;
             case "checkoutcom" -> CheckoutComMasking.MASKER;

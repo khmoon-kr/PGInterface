@@ -29,6 +29,23 @@ import com.nebp.pginterface.v2.provider.checkoutcom.request.CheckoutComSessionCo
 import com.nebp.pginterface.v2.provider.checkoutcom.request.CheckoutComSessionCreateRequest;
 import com.nebp.pginterface.v2.provider.checkoutcom.request.CheckoutComSessionSubmitRequest;
 import com.nebp.pginterface.v2.provider.checkoutcom.request.CheckoutComVoidRequest;
+import com.nebp.pginterface.v2.provider.naverpay.client.NaverPayPaymentClient;
+import com.nebp.pginterface.v2.provider.naverpay.client.NaverPayRecurrentClient;
+import com.nebp.pginterface.v2.provider.naverpay.config.NaverPayAuth;
+import com.nebp.pginterface.v2.provider.naverpay.config.NaverPayProperties;
+import com.nebp.pginterface.v2.provider.naverpay.exception.NaverPayApiException;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayApplyRequest;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayCancelRequest;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayCashReceiptRequest;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayHistoryQueryRequest;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayPurchaseConfirmRequest;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayRecurrentExpireRequest;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayRecurrentListRequest;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayRecurrentPayApprovalRequest;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayRecurrentPayReserveRequest;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayRecurrentRegistApprovalRequest;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayRecurrentRegistReserveRequest;
+import com.nebp.pginterface.v2.provider.naverpay.request.NaverPayReserveRequest;
 import com.nebp.pginterface.v2.provider.omise.client.OmiseChargeClient;
 import com.nebp.pginterface.v2.provider.omise.client.OmiseCustomerClient;
 import com.nebp.pginterface.v2.provider.omise.config.OmiseProperties;
@@ -114,12 +131,16 @@ public class PlaygroundExecutionService {
     private final MockWireRegistry mockWireRegistry;
 
     private final RestClient tossPaymentsRestClient;
+    private final RestClient naverPayRestClient;
     private final RestClient worldpayAccessRestClient;
     private final RestClient worldpayWpgRestClient;
     private final RestClient checkoutComRestClient;
     private final RestClient omiseRestClient;
     private final RestClient stripeRestClient;
 
+    private final NaverPayProperties naverPayProperties;
+    private final NaverPayPaymentClient naverPayPaymentClientBean;
+    private final NaverPayRecurrentClient naverPayRecurrentClientBean;
     private final WorldpayAccessProperties worldpayAccessProperties;
     private final WorldpayAccessPaymentClient worldpayAccessPaymentClientBean;
     private final WorldpayAccessManagementClient worldpayAccessManagementClientBean;
@@ -135,11 +156,15 @@ public class PlaygroundExecutionService {
             WireLogCapture wireLogCapture,
             MockWireRegistry mockWireRegistry,
             @Qualifier("tossPaymentsRestClient") RestClient tossPaymentsRestClient,
+            @Qualifier("naverPayRestClient") RestClient naverPayRestClient,
             @Qualifier("worldpayAccessRestClient") RestClient worldpayAccessRestClient,
             @Qualifier("worldpayWpgRestClient") RestClient worldpayWpgRestClient,
             @Qualifier("checkoutComRestClient") RestClient checkoutComRestClient,
             @Qualifier("omiseRestClient") RestClient omiseRestClient,
             @Qualifier("stripeRestClient") RestClient stripeRestClient,
+            NaverPayProperties naverPayProperties,
+            NaverPayPaymentClient naverPayPaymentClientBean,
+            NaverPayRecurrentClient naverPayRecurrentClientBean,
             WorldpayAccessProperties worldpayAccessProperties,
             WorldpayAccessPaymentClient worldpayAccessPaymentClientBean,
             WorldpayAccessManagementClient worldpayAccessManagementClientBean,
@@ -154,11 +179,15 @@ public class PlaygroundExecutionService {
         this.wireLogCapture = wireLogCapture;
         this.mockWireRegistry = mockWireRegistry;
         this.tossPaymentsRestClient = tossPaymentsRestClient;
+        this.naverPayRestClient = naverPayRestClient;
         this.worldpayAccessRestClient = worldpayAccessRestClient;
         this.worldpayWpgRestClient = worldpayWpgRestClient;
         this.checkoutComRestClient = checkoutComRestClient;
         this.omiseRestClient = omiseRestClient;
         this.stripeRestClient = stripeRestClient;
+        this.naverPayProperties = naverPayProperties;
+        this.naverPayPaymentClientBean = naverPayPaymentClientBean;
+        this.naverPayRecurrentClientBean = naverPayRecurrentClientBean;
         this.worldpayAccessProperties = worldpayAccessProperties;
         this.worldpayAccessPaymentClientBean = worldpayAccessPaymentClientBean;
         this.worldpayAccessManagementClientBean = worldpayAccessManagementClientBean;
@@ -306,6 +335,14 @@ public class PlaygroundExecutionService {
         }
 
         return switch (cmd.pgId()) {
+            case "naverpay" -> {
+                EndpointEnvironment sdkEnv = parseSdkEnvironment(envInput);
+                String url = requireHttpsUrl(naverPayProperties.resolveBaseUrl(sdkEnv));
+                String partner = StringUtils.hasText(cmd.subdomainPrefix())
+                        ? cmd.subdomainPrefix().trim()
+                        : null;
+                yield new ResolvedTarget(false, sdkEnv.name(), sdkEnv, false, partner, url);
+            }
             case "worldpayaccess" -> {
                 EndpointEnvironment sdkEnv = parseSdkEnvironment(envInput);
                 String url = requireHttpsUrl(worldpayAccessProperties.resolveBaseUrl(sdkEnv));
@@ -374,12 +411,90 @@ public class PlaygroundExecutionService {
 
         return switch (cmd.pgId()) {
             case "tosspayments" -> dispatchTossPayments(cmd.apiId(), target.effectiveBaseUrl(), authInput, params, idem, json);
+            case "naverpay" -> dispatchNaverPay(cmd.apiId(), target, authInput, params, idem, json);
             case "worldpayaccess" -> dispatchWorldpayAccess(cmd.apiId(), target, authInput, params, json);
             case "worldpaywpg" -> dispatchWorldpayWpg(cmd.apiId(), target, authInput, idem, cmd.extraParam(), json);
             case "checkoutcom" -> dispatchCheckoutCom(cmd.apiId(), target, authInput, params, idem, json);
             case "omise" -> dispatchOmise(cmd.apiId(), target.effectiveBaseUrl(), authInput, params, json);
             case "stripe" -> dispatchStripe(cmd.apiId(), target.effectiveBaseUrl(), authInput, params, idem, json);
             default -> throw new IllegalArgumentException("지원하지 않는 PG 식별자입니다: " + cmd.pgId());
+        };
+    }
+
+    private Object dispatchNaverPay(
+            String apiId,
+            ResolvedTarget target,
+            AuthInput authInput,
+            Map<String, String> params,
+            String idem,
+            String json
+    ) throws JsonProcessingException {
+        NaverPayPaymentClient paymentClient;
+        NaverPayRecurrentClient recurrentClient;
+        if (target.mockMode()) {
+            String mockUrl = target.effectiveBaseUrl();
+            RestClient rc = naverPayRestClient.mutate().baseUrl(mockUrl).build();
+            NaverPayProperties props = new NaverPayProperties(
+                    mockUrl,
+                    mockUrl,
+                    EndpointEnvironment.LIVE,
+                    naverPayProperties.partnerPrefix(),
+                    naverPayProperties.connectTimeout(),
+                    naverPayProperties.readTimeout()
+            );
+            paymentClient = new NaverPayPaymentClient(rc, props, objectMapper);
+            recurrentClient = new NaverPayRecurrentClient(rc, props, objectMapper);
+        } else if (target.customUrlOverride()) {
+            paymentClient = naverPayPaymentClientBean.withBaseUrl(target.effectiveBaseUrl());
+            recurrentClient = naverPayRecurrentClientBean.withBaseUrl(target.effectiveBaseUrl());
+        } else if (StringUtils.hasText(target.subdomainPrefix())) {
+            paymentClient = naverPayPaymentClientBean.forPartner(target.subdomainPrefix(), target.sdkEnvironment());
+            recurrentClient = naverPayRecurrentClientBean.forPartner(target.subdomainPrefix(), target.sdkEnvironment());
+        } else {
+            paymentClient = naverPayPaymentClientBean.forEnvironment(target.sdkEnvironment());
+            recurrentClient = naverPayRecurrentClientBean.forEnvironment(target.sdkEnvironment());
+        }
+
+        HttpAuth auth = NaverPayAuth.of(
+                defaultIfBlank(authInput.username(), "npay_mock_client_id_01"),
+                defaultIfBlank(authInput.password(), "npay_mock_client_secret_01"),
+                authInput.extraHeaderValue()
+        );
+
+        return switch (apiId) {
+            case "naverpay.reservePayment" ->
+                    paymentClient.reservePayment(auth, parseBody(json, NaverPayReserveRequest.class), idem);
+            case "naverpay.applyPayment" ->
+                    paymentClient.applyPayment(auth, parseBody(json, NaverPayApplyRequest.class), idem);
+            case "naverpay.cancelPayment" ->
+                    paymentClient.cancelPayment(auth, parseBody(json, NaverPayCancelRequest.class), idem);
+            case "naverpay.getPaymentHistoryById" ->
+                    paymentClient.getPaymentHistoryById(
+                            auth, params.get("paymentId"), parseBody(json, NaverPayHistoryQueryRequest.class));
+            case "naverpay.listPaymentHistory" ->
+                    paymentClient.listPaymentHistory(auth, parseBody(json, NaverPayHistoryQueryRequest.class));
+            case "naverpay.getCashReceiptAmount" ->
+                    paymentClient.getCashReceiptAmount(auth, parseBody(json, NaverPayCashReceiptRequest.class));
+            case "naverpay.confirmPurchase" ->
+                    paymentClient.confirmPurchase(auth, parseBody(json, NaverPayPurchaseConfirmRequest.class), idem);
+            case "naverpay.reserveRegistration" ->
+                    recurrentClient.reserveRegistration(
+                            auth, parseBody(json, NaverPayRecurrentRegistReserveRequest.class), idem);
+            case "naverpay.approveRegistration" ->
+                    recurrentClient.approveRegistration(
+                            auth, parseBody(json, NaverPayRecurrentRegistApprovalRequest.class), idem);
+            case "naverpay.expireRegistration" ->
+                    recurrentClient.expireRegistration(
+                            auth, parseBody(json, NaverPayRecurrentExpireRequest.class), idem);
+            case "naverpay.listRegistrations" ->
+                    recurrentClient.listRegistrations(auth, parseBody(json, NaverPayRecurrentListRequest.class));
+            case "naverpay.reserveRecurrentPayment" ->
+                    recurrentClient.reserveRecurrentPayment(
+                            auth, parseBody(json, NaverPayRecurrentPayReserveRequest.class), idem);
+            case "naverpay.approveRecurrentPayment" ->
+                    recurrentClient.approveRecurrentPayment(
+                            auth, parseBody(json, NaverPayRecurrentPayApprovalRequest.class), idem);
+            default -> throw new IllegalArgumentException("알 수 없는 Naver Pay API: " + apiId);
         };
     }
 
@@ -754,7 +869,13 @@ public class PlaygroundExecutionService {
         details.put("errorCode", apiEx.getErrorCode());
         details.put("errorMessage", apiEx.getErrorMessage());
 
-        if (apiEx instanceof WorldpayAccessApiException wpEx) {
+        if (apiEx instanceof NaverPayApiException npayEx) {
+            details.put("knownErrorCode", npayEx.resolveKnownErrorCode().name());
+            details.put("errorType", npayEx.getErrorType());
+            details.put("idempotencyKey", npayEx.getIdempotencyKey());
+            details.put("businessReplyError", npayEx.isBusinessReplyError());
+            details.put("idempotentConflict", npayEx.isIdempotentConflict());
+        } else if (apiEx instanceof WorldpayAccessApiException wpEx) {
             details.put("wpCorrelationId", wpEx.getCorrelationId());
             details.put("validationErrors", wpEx.getValidationErrors());
         } else if (apiEx instanceof WorldpayWpgApiException wpgEx) {
