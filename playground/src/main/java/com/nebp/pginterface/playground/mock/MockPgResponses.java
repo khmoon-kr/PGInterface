@@ -6,7 +6,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 /**
- * 7개 PG 프로바이더(TossPayments, Naver Pay, Worldpay Access, Worldpay WPG, Checkout.com, Omise, Stripe)의
+ * 8개 PG 프로바이더(TossPayments, Naver Pay, PayPal, Worldpay Access, Worldpay WPG, Checkout.com, Omise, Stripe)의
  * 공식 응답 스키마와 동일한 Mock PG 응답을 생성하는 헬퍼 클래스입니다.
  */
 final class MockPgResponses {
@@ -25,6 +25,7 @@ final class MockPgResponses {
         return switch (pgId) {
             case "tosspayments" -> tossPayments(method, subPath, outcome);
             case "naverpay" -> naverPay(subPath, outcome);
+            case "paypal" -> payPal(method, subPath, outcome);
             case "worldpayaccess" -> worldpayAccess(method, subPath, outcome, mockPgBaseUrl);
             case "worldpaywpg" -> worldpayWpg(rawBody, outcome);
             case "checkoutcom" -> checkoutCom(method, subPath, outcome);
@@ -929,10 +930,254 @@ final class MockPgResponses {
         ), headers, HttpStatus.OK);
     }
 
+    private static ResponseEntity<String> payPal(String method, String subPath, String outcome) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Paypal-Debug-Id", "pp-debug-mock-20261228");
+
+        if ("ERROR_4XX".equals(outcome)) {
+            if (subPath.equals("/v1/oauth2/token")) {
+                return new ResponseEntity<>("""
+                        {
+                          "error": "invalid_client",
+                          "error_description": "Client Authentication failed"
+                        }
+                        """, headers, HttpStatus.UNAUTHORIZED);
+            }
+            return new ResponseEntity<>("""
+                    {
+                      "name": "UNPROCESSABLE_ENTITY",
+                      "message": "The requested action could not be performed, semantically incorrect, or failed business validation.",
+                      "debug_id": "pp-debug-err-422-20261228",
+                      "details": [
+                        {
+                          "issue": "INSTRUMENT_DECLINED",
+                          "description": "The instrument presented was either declined by the processor or bank, or it can't be used for this payment."
+                        }
+                      ]
+                    }
+                    """, headers, HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        if ("ERROR_5XX".equals(outcome)) {
+            return new ResponseEntity<>("""
+                    {
+                      "name": "INTERNAL_SERVER_ERROR",
+                      "message": "An internal server error has occurred.",
+                      "debug_id": "pp-debug-err-500-20261228"
+                    }
+                    """, headers, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+        if (subPath.equals("/v1/oauth2/token")) {
+            return new ResponseEntity<>("""
+                    {
+                      "scope": "https://uri.paypal.com/services/payments/orders/client_sdk_orders_api https://uri.paypal.com/services/vault/payment-tokens/readwrite",
+                      "access_token": "A21AA_MOCK_PAYPAL_TOKEN_20261228",
+                      "token_type": "Bearer",
+                      "app_id": "APP-80W284485P519543T",
+                      "expires_in": 900,
+                      "nonce": "2026-12-28T10:00:00Z_mock_nonce"
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if ("PATCH".equalsIgnoreCase(method)
+                || "DELETE".equalsIgnoreCase(method)
+                || subPath.endsWith("/void")) {
+            return ResponseEntity.noContent().build();
+        }
+        if (subPath.startsWith("/v3/vault/setup-tokens")) {
+            boolean getCall = "GET".equalsIgnoreCase(method);
+            return new ResponseEntity<>("""
+                    {
+                      "id": "44B624267N824670N",
+                      "customer": {
+                        "id": "customer_4029352050",
+                        "merchant_customer_id": "EBP-MEMBER-20261228"
+                      },
+                      "status": "%s",
+                      "payment_source": {
+                        "paypal": {
+                          "description": "EBP Pro Monthly Subscription",
+                          "usage_type": "MERCHANT"
+                        }
+                      },
+                      "links": [
+                        {
+                          "href": "https://www.sandbox.paypal.com/agreements/approve?approval_session_id=44B624267N824670N",
+                          "rel": "approve",
+                          "method": "GET"
+                        }
+                      ]
+                    }
+                    """.formatted(getCall ? "APPROVED" : "PAYER_ACTION_REQUIRED"),
+                    headers,
+                    getCall ? HttpStatus.OK : HttpStatus.CREATED);
+        }
+        if ("GET".equalsIgnoreCase(method) && subPath.equals("/v3/vault/payment-tokens")) {
+            return new ResponseEntity<>("""
+                    {
+                      "total_items": 1,
+                      "total_pages": 1,
+                      "customer": {
+                        "id": "customer_4029352050",
+                        "merchant_customer_id": "EBP-MEMBER-20261228"
+                      },
+                      "payment_tokens": [
+                        {
+                          "id": "vault_pm_tok_mock_20261228",
+                          "customer": {
+                            "id": "customer_4029352050"
+                          },
+                          "payment_source": {
+                            "paypal": {
+                              "email_address": "member@example.com",
+                              "account_id": "PAYER_MOCK_01"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        if (subPath.startsWith("/v3/vault/payment-tokens")) {
+            boolean postCall = "POST".equalsIgnoreCase(method);
+            return new ResponseEntity<>("""
+                    {
+                      "id": "vault_pm_tok_mock_20261228",
+                      "customer": {
+                        "id": "customer_4029352050",
+                        "merchant_customer_id": "EBP-MEMBER-20261228"
+                      },
+                      "payment_source": {
+                        "paypal": {
+                          "email_address": "member@example.com",
+                          "account_id": "PAYER_MOCK_01",
+                          "account_status": "VERIFIED"
+                        }
+                      }
+                    }
+                    """, headers, postCall ? HttpStatus.CREATED : HttpStatus.OK);
+        }
+        if (subPath.contains("/refund") || subPath.startsWith("/v2/payments/refunds/")) {
+            return new ResponseEntity<>("""
+                    {
+                      "id": "1JU08902781691411",
+                      "status": "COMPLETED",
+                      "amount": {
+                        "currency_code": "USD",
+                        "value": "10.00"
+                      },
+                      "invoice_id": "REF-PP-20261228-01",
+                      "note_to_payer": "Partial item return refund",
+                      "seller_payable_breakdown": {
+                        "gross_amount": { "currency_code": "USD", "value": "10.00" },
+                        "paypal_fee": { "currency_code": "USD", "value": "0.35" },
+                        "net_amount": { "currency_code": "USD", "value": "9.65" },
+                        "total_refunded_amount": { "currency_code": "USD", "value": "10.00" }
+                      },
+                      "create_time": "2026-12-28T10:25:00Z",
+                      "update_time": "2026-12-28T10:25:01Z"
+                    }
+                    """, headers, "POST".equalsIgnoreCase(method) ? HttpStatus.CREATED : HttpStatus.OK);
+        }
+        if (subPath.endsWith("/authorizations/0VF52814937998046/capture")
+                || subPath.startsWith("/v2/payments/captures/")) {
+            return new ResponseEntity<>("""
+                    {
+                      "id": "2GG279541U471931P",
+                      "status": "COMPLETED",
+                      "amount": {
+                        "currency_code": "USD",
+                        "value": "25.00"
+                      },
+                      "final_capture": true,
+                      "invoice_id": "INV-PP-20261228-01",
+                      "seller_receivable_breakdown": {
+                        "gross_amount": { "currency_code": "USD", "value": "25.00" },
+                        "paypal_fee": { "currency_code": "USD", "value": "1.17" },
+                        "net_amount": { "currency_code": "USD", "value": "23.83" }
+                      },
+                      "create_time": "2026-12-28T10:20:00Z",
+                      "update_time": "2026-12-28T10:20:01Z"
+                    }
+                    """, headers, "POST".equalsIgnoreCase(method) ? HttpStatus.CREATED : HttpStatus.OK);
+        }
+        if (subPath.startsWith("/v2/payments/authorizations/")) {
+            return new ResponseEntity<>("""
+                    {
+                      "id": "0VF52814937998046",
+                      "status": "CREATED",
+                      "amount": {
+                        "currency_code": "USD",
+                        "value": "25.00"
+                      },
+                      "invoice_id": "INV-PP-20261228-01",
+                      "expiration_time": "2027-01-26T10:15:00Z",
+                      "create_time": "2026-12-28T10:15:00Z",
+                      "update_time": "2026-12-28T10:15:00Z"
+                    }
+                    """, headers, HttpStatus.OK);
+        }
+        boolean completed = subPath.endsWith("/capture")
+                || subPath.endsWith("/authorize")
+                || "GET".equalsIgnoreCase(method);
+        return new ResponseEntity<>("""
+                {
+                  "id": "5O190127TN364715T",
+                  "intent": "CAPTURE",
+                  "status": "%s",
+                  "payer": {
+                    "payer_id": "PAYER_MOCK_01",
+                    "email_address": "member@example.com",
+                    "name": {
+                      "given_name": "Gildong",
+                      "surname": "Hong"
+                    }
+                  },
+                  "purchase_units": [
+                    {
+                      "reference_id": "default",
+                      "invoice_id": "INV-PP-20261228-01",
+                      "amount": {
+                        "currency_code": "USD",
+                        "value": "25.00"
+                      },
+                      "payments": {
+                        "captures": [
+                          {
+                            "id": "2GG279541U471931P",
+                            "status": "COMPLETED",
+                            "amount": { "currency_code": "USD", "value": "25.00" },
+                            "final_capture": true,
+                            "seller_receivable_breakdown": {
+                              "gross_amount": { "currency_code": "USD", "value": "25.00" },
+                              "paypal_fee": { "currency_code": "USD", "value": "1.17" },
+                              "net_amount": { "currency_code": "USD", "value": "23.83" }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "create_time": "2026-12-28T10:15:00Z",
+                  "update_time": "2026-12-28T10:15:05Z",
+                  "links": [
+                    {
+                      "href": "https://api-m.sandbox.paypal.com/v2/checkout/orders/5O190127TN364715T",
+                      "rel": "self",
+                      "method": "GET"
+                    }
+                  ]
+                }
+                """.formatted(completed ? "COMPLETED" : "PAYER_ACTION_REQUIRED"),
+                headers,
+                "GET".equalsIgnoreCase(method) ? HttpStatus.OK : HttpStatus.CREATED);
+    }
+
     private static ResponseEntity<String> json(HttpStatus status, String body) {
         return ResponseEntity.status(status)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(body);
     }
 }
+
 

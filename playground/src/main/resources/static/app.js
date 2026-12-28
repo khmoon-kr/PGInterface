@@ -421,6 +421,30 @@ function renderAuthAndParams(pg, api) {
         <input id="auth-extra-header-input" type="text" class="field-input" value="${escapeHtml(auth.extraHeaderValue)}" placeholder="${escapeHtml(pg.extraAuthHeaderPlaceholder || '')}" />
       </div>
     `;
+  } else if (pg.authType === 'PAYPAL_HYBRID') {
+    if (api.id === 'paypal.issueToken') {
+      authHtml += `
+        <div class="field-group">
+          <label class="field-label" for="auth-username-input">PayPal Client ID (BasicAuth)</label>
+          <input id="auth-username-input" type="text" class="field-input" value="${escapeHtml(auth.username)}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="auth-password-input">PayPal Client Secret (BasicAuth)</label>
+          <input id="auth-password-input" type="${secretInputType}" class="field-input" value="${escapeHtml(auth.password)}" />
+        </div>
+      `;
+    } else {
+      authHtml += `
+        <div class="field-group">
+          <label class="field-label" for="auth-bearer-input">OAuth2 Bearer Access Token</label>
+          <input id="auth-bearer-input" type="${secretInputType}" class="field-input" value="${escapeHtml(auth.bearerToken)}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="auth-extra-header-input">${escapeHtml(pg.extraAuthHeaderName || 'PayPal-Partner-Attribution-Id')} (선택)</label>
+          <input id="auth-extra-header-input" type="text" class="field-input" value="${escapeHtml(auth.extraHeaderValue)}" placeholder="${escapeHtml(pg.extraAuthHeaderPlaceholder || '')}" />
+        </div>
+      `;
+    }
   } else if (pg.authType === 'BEARER' || pg.authType === 'BEARER_WITH_CONNECT') {
     authHtml += `
       <div class="field-group">
