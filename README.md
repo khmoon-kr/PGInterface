@@ -10,13 +10,13 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 [PGInterface (v2.core + v2.provider.*)]   ← 1:1 PG API 호출, 동적 인증 헤더, 마스킹 로깅, API/전송 예외
                  │
                  ▼
-[외부 PG사 REST/XML/Form API]             ← TossPayments, Worldpay Access, Worldpay WPG, Checkout.com, Omise, Stripe
+[외부 PG사 REST/XML/Form API]             ← TossPayments, Naver Pay, PayPal, Worldpay Access, Worldpay WPG, Checkout.com, Omise, Stripe
 ```
 
 - **HTTP 클라이언트 단일화**: **Spring `RestClient` 전용**(`RestTemplate`, `WebClient`, `FeignClient` 미사용)
 - **순수 라이브러리 패키징**: `bootJar` 비활성화, `AutoConfiguration` 및 `src/main/resources/application.yml` 미포함
 - **호스트 앱 비침투 격리**: 전역 `RestClientCustomizer`를 등록하지 않고 PG별 격리된 `RestClient`를 구성하며, 멀티 스토어 인증 키(`BasicAuth`, `BearerAuth`, `HeaderAuth`)와 선택적 Base URL 오버라이드를 요청 단위로 동적 주입
-- **Zero-Leak 마스킹**: 인증·민감 헤더(`Basic [MASKED]`, `Bearer [MASKED]`, `Cookie`/`X-Api-Key` 등), 공급사별 민감 URI 패턴·쿼리 파라미터, JSON·XML·Form-UrlEncoded 민감 필드(`client_secret`, 브래킷 카드 정보 등), DTO `toString()`, 전송 예외 및 원인 예외 트리(`cause`·`suppressed`) 마스킹 보장
+- **Zero-Leak 마스킹**: 인증·민감 헤더(`Basic [MASKED]`, `Bearer [MASKED]`, `Cookie`/`X-Api-Key`/`X-Naver-Client-Secret`/`PayPal-Auth-Assertion` 등), 공급사별 민감 URI 패턴·쿼리 파라미터, JSON·XML·Form-UrlEncoded 민감 필드(`client_secret`, `access_token`, `vault_id`, `recurrentId`, 브래킷 카드 정보 등), DTO `toString()`, 전송 예외 및 원인 예외 트리(`cause`·`suppressed`) 마스킹 보장
 
 ---
 
@@ -26,6 +26,8 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 |---|---|---|
 | [**공통 사용 설명서**](./docs/common-usage-guide.md) | 페이먼트·배치·어드민 앱 개발자 | 책임 경계, Spring 연동 및 `application.yml`, 멀티 스토어 `HttpAuth`(`BasicAuth`·`BearerAuth`·`HeaderAuth`), `ExternalApiException`·`ExternalTransportException` 기반 대사 분기, `RestClientFactory`·`RestClientSupport`·보안 마스킹·테스트 가이드 |
 | [**토스페이먼츠 프로바이더 가이드**](./docs/providers/tosspayments.md) | 토스페이먼츠 연동 개발자 | `TossPaymentsPaymentClient` · `TossPaymentsBillingClient` 2분할 Bean·프로퍼티(`read-timeout: 60s`), 7개 API 상세 매핑, 호출 예제, `TossPaymentsErrorCode` 대응 표 |
+| [**네이버페이 프로바이더 가이드**](./docs/providers/naverpay.md) | 네이버페이 연동 개발자 | `NaverPayPaymentClient`(단건 예약·승인 v2.2·취소·내역 v2.3·현금영수증·거래완료) · `NaverPayRecurrentClient`(자동결제 등록·해지·목록·과금 v3) 2분할, Live/Sandbox URL 분리, `NaverPayAuth`, `read-timeout: 60s` |
+| [**페이팔 프로바이더 가이드 (Web SDK v6)**](./docs/providers/paypal.md) | PayPal 직연동 개발자 | `PayPalAuthClient`(OAuth2 서버 토큰 & Web SDK v6 `client_token`) · `PayPalOrderClient`(Orders v2) · `PayPalPaymentClient`(Payments v2 매입·취소·환불) · `PayPalVaultClient`(Vault v3 수단 저장·정기결제) 4분할, Live/Sandbox URL 분리 |
 | [**월드페이 엑세스 프로바이더 가이드**](./docs/providers/worldpay-access.md) | Worldpay Access 연동 개발자 | `WP-Api-Version: 2024-06-01`, `WorldpayAccessPaymentClient` · `WorldpayAccessManagementClient` 2분할, Integrated 3DS(DDC·Challenge) 및 HATEOAS `_links`/`_actions` 원문 `URI` 호출 예제 |
 | [**월드페이 WPG 프로바이더 가이드**](./docs/providers/worldpay-wpg.md) | Worldpay WPG 연동 개발자 | XML Direct(`paymentService` v1.4), XXE 차단 내부 코덱 + 외부 불변 `record`, `WorldpayWpgPaymentClient` · `WorldpayWpgModificationClient` 2분할, 3DS Flex `Cookie` 세션 및 HTTP 200 `<error>` 처리 |
 | [**체크아웃닷컴 프로바이더 가이드**](./docs/providers/checkoutcom.md) | Checkout.com 연동 개발자 | `CheckoutComSessionClient`(Flow 세션 생성·제출·완료) · `CheckoutComPaymentClient`(승인·MIT·조회·액션·매입·취소·환불) 2분할, `BearerAuth`, `Cko-Idempotency-Key`, 스토어별 동적 서브도메인 `withBaseUrl` |
@@ -39,12 +41,14 @@ PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 
 ## 패키지 구조 요약
 
 ### 1. 공통 계층 (`com.nebp.pginterface.v2.core`) — PG·도메인 독립 인프라
-- `http`: `RestClientFactory`, `RestClientOptions`, `RestClientSupport`, `RestClientLoggingInterceptor`, `HttpAuth`(`BasicAuth`, `BearerAuth`, `HeaderAuth`)
+- `http`: `RestClientFactory`, `RestClientOptions`, `RestClientSupport`, `RestClientLoggingInterceptor`, `EndpointEnvironment`, `HttpAuth`(`BasicAuth`, `BearerAuth`, `HeaderAuth`)
 - `exception`: `ExternalApiException`(HTTP `4xx`/`5xx`), `ExternalTransportException`(타임아웃·네트워크 장애 마스킹 및 원인 트리 정화)
 - `support`: `SensitiveDataMasker`(불변 정책 기반 JSON·XML·Form-UrlEncoded·헤더·URI/쿼리·원인 트리 마스킹), `PathSegmentValidator`, `ActionUriValidator`(HATEOAS 액션 링크 Same-Origin·허용 도메인 검증 및 재인코딩 없는 `URI` 변환)
 
 ### 2. 공급사 계층 (`com.nebp.pginterface.v2.provider.<pg>`)
 - **`tosspayments`**: `TossPaymentsMasking`, `TossPaymentsProperties`, `TossPaymentsRestClientConfig`, `TossPaymentsPaymentClient` (`confirm`, `cancel`, `getPaymentByPaymentKey`, `getPaymentByOrderId`), `TossPaymentsBillingClient` (`issueBillingKey`, `chargeBilling`, `deleteBillingKey`), `request`·`response`·`model` 불변 `record`, `TossPaymentsApiException` / `TossPaymentsTransportException` / `TossPaymentsErrorCode`
+- **`naverpay`**: `NaverPayMasking`, `NaverPayProperties` (Live `pay.paygate.naver.com` / Sandbox `dev-pay.paygate.naver.com`, `read-timeout: 60s`), `NaverPayRestClientConfig`, `NaverPayAuth` (`X-Naver-Client-Id` / `X-Naver-Client-Secret` / `X-NaverPay-Chain-Id`), `NaverPayPaymentClient` (`reservePayment`, `applyPayment`, `cancelPayment`, `getPaymentHistoryById`, `listPaymentHistory`, `getCashReceiptAmount`, `confirmPurchase`), `NaverPayRecurrentClient` (`reserveRegistration`, `approveRegistration`, `expireRegistration`, `listRegistrations`, `reserveRecurrentPayment`, `approveRecurrentPayment`), `request`·`response`·`model` 불변 `record`, `NaverPayApiException` / `NaverPayTransportException` / `NaverPayErrorCode`
+- **`paypal`**: `PayPalMasking`, `PayPalProperties` (Live `api-m.paypal.com` / Sandbox `api-m.sandbox.paypal.com`, `Prefer: return=representation`), `PayPalRestClientConfig`, `PayPalAuth`, `PayPalAuthClient` (`issueToken` — 서버 토큰 & Web SDK v6 `client_token`), `PayPalOrderClient` (`createOrder`, `getOrder`, `updateOrder`, `authorizeOrder`, `captureOrder`), `PayPalPaymentClient` (`getAuthorization`, `captureAuthorization`, `reauthorizeAuthorization`, `voidAuthorization`, `getCapture`, `refundCapture`, `getRefund`), `PayPalVaultClient` (`createSetupToken`, `getSetupToken`, `createPaymentToken`, `getPaymentToken`, `listCustomerPaymentTokens`, `deletePaymentToken`), `request`·`response`·`model` 불변 `record`, `PayPalApiException` / `PayPalTransportException` / `PayPalErrorCode`
 - **`worldpayaccess`**: `WorldpayAccessMasking`, `WorldpayAccessProperties` (`WP-Api-Version: 2024-06-01`), `WorldpayAccessRestClientConfig`, `WorldpayAccessPaymentClient` (`createPayment`, `supply3dsDeviceData`, `complete3dsChallenge`), `WorldpayAccessManagementClient` (`queryPayment`, `settle`, `partialSettle`, `cancel`, `partialCancel`, `refund`, `partialRefund`, `reverse`, `incrementalAuthorize`), `request`·`response`·`model` 불변 `record`, `WorldpayAccessApiException` / `WorldpayAccessTransportException` / `WorldpayAccessErrorCode`
 - **`worldpaywpg`**: `WorldpayWpgMasking`, `WorldpayWpgProperties`, `WorldpayWpgRestClientConfig` (`text/xml; charset=UTF-8`), `WorldpayWpgPaymentClient` (`authorize`, `completeThreeDs`), `WorldpayWpgModificationClient` (`capture`, `cancel`, `refund`, `cancelOrRefund`, `inquireOrder`), XXE 차단 내부 XML 코덱 + 외부 `request`·`response`·`model` 불변 `record`, `WorldpayWpgApiException` / `WorldpayWpgTransportException` / `WorldpayWpgErrorCode`
 - **`checkoutcom`**: `CheckoutComMasking`, `CheckoutComProperties` (테넌트 서브도메인 URL 빌더 포함), `CheckoutComRestClientConfig`, `CheckoutComSessionClient` (`createSession`, `submitSession`, `completeSession`), `CheckoutComPaymentClient` (`requestPayment`, `getPayment`, `getPaymentActions`, `capturePayment`, `voidPayment`, `refundPayment`), `request`·`response`·`model` 불변 `record`, `CheckoutComApiException` / `CheckoutComTransportException` / `CheckoutComErrorCode`
@@ -110,11 +114,11 @@ try {
 
 ## E2E API 플레이그라운드 웹 테스트베드 (`playground` 서브모듈)
 
-루트 `pg-interface` 순수 SDK(`src/main` 무침투 유지)를 의존하는 별도 Spring Boot 서브프로젝트(`playground/`)를 통해 **6개 PG · 12개 Client · 62개 전체 API**를 웹 화면에서 End-to-End로 테스트할 수 있습니다.
+루트 `pg-interface` 순수 SDK(`src/main` 무침투 유지)를 의존하는 별도 Spring Boot 서브프로젝트(`playground/`)를 통해 **8개 PG · 18개 Client · 94개 전체 API**를 웹 화면에서 End-to-End로 테스트할 수 있습니다.
 
-- **PG별 페이지 전환 & API 목록 탐색**: `TossPayments`, `Worldpay Access`, `Worldpay WPG`, `Checkout.com`, `Omise`, `Stripe` 탭별 전체 엔드포인트 및 공식 API 레퍼런스 문서 바로가기 제공
+- **PG별 페이지 전환 & API 목록 탐색**: `TossPayments`, `Naver Pay`, `PayPal`, `Worldpay Access`, `Worldpay WPG`, `Checkout.com`, `Omise`, `Stripe` 탭별 전체 엔드포인트 및 공식 API 레퍼런스 문서 바로가기 제공
 - **JSON 에디터 & 시나리오 프리셋**: 줄 번호·실시간 JSON 문법 검사·자동 정렬이 포함된 에디터에서 요청 DTO를 편집해 즉시 호출
-- **내장 Mock PG 시뮬레이터 & 실제 외부 PG 호출 겸용**: 별도 키 없이도 내장 루프백 Mock PG를 통해 JSON / WPG XML / Stripe 브래킷 Form-UrlEncoded 직렬화·응답 DTO·`RestClientLoggingInterceptor` 마스킹 로그·`4xx`/`5xx` 예외 변환을 즉시 검증하거나, Sandbox/Live 인증키로 실제 PG 서버를 호출 가능
+- **내장 Mock PG 시뮬레이터 & 실제 외부 PG 호출 겸용**: 별도 키 없이도 내장 루프백 Mock PG를 통해 JSON / WPG XML / Form-UrlEncoded 직렬화·응답 DTO·`RestClientLoggingInterceptor` 마스킹 로그·`4xx`/`5xx` 예외 변환을 즉시 검증하거나, Sandbox/Live 인증키로 실제 PG 서버를 호출 가능
 
 ```bash
 # 기본 포트: 18080 (일반 8080 애플리케이션과 포트 충돌 방지, PLAYGROUND_PORT 환경변수로 변경 가능)

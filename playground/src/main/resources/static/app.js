@@ -345,6 +345,14 @@ function renderAuthAndParams(pg, api) {
         </div>
       `;
     }
+    if (pg.id === 'naverpay' && envMode !== 'CUSTOM') {
+      authHtml += `
+        <div class="field-group">
+          <label class="field-label" for="cko-subdomain-input">네이버페이 파트너 경로 Prefix (선택)</label>
+          <input id="cko-subdomain-input" type="text" class="field-input" value="${escapeHtml(state.subdomainPerPg[pg.id])}" placeholder="기본값: naverpay-partner" />
+        </div>
+      `;
+    }
     if (envMode === 'CUSTOM') {
       authHtml += `
         <div class="field-group">
@@ -398,6 +406,45 @@ function renderAuthAndParams(pg, api) {
         <input id="auth-password-input" type="${secretInputType}" class="field-input" value="${escapeHtml(auth.password)}" />
       </div>
     `;
+  } else if (pg.authType === 'NAVER_HEADERS') {
+    authHtml += `
+      <div class="field-group">
+        <label class="field-label" for="auth-username-input">X-Naver-Client-Id</label>
+        <input id="auth-username-input" type="text" class="field-input" value="${escapeHtml(auth.username)}" />
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="auth-password-input">X-Naver-Client-Secret</label>
+        <input id="auth-password-input" type="${secretInputType}" class="field-input" value="${escapeHtml(auth.password)}" />
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="auth-extra-header-input">${escapeHtml(pg.extraAuthHeaderName || 'X-NaverPay-Chain-Id')} (선택)</label>
+        <input id="auth-extra-header-input" type="text" class="field-input" value="${escapeHtml(auth.extraHeaderValue)}" placeholder="${escapeHtml(pg.extraAuthHeaderPlaceholder || '')}" />
+      </div>
+    `;
+  } else if (pg.authType === 'PAYPAL_HYBRID') {
+    if (api.id === 'paypal.issueToken') {
+      authHtml += `
+        <div class="field-group">
+          <label class="field-label" for="auth-username-input">PayPal Client ID (BasicAuth)</label>
+          <input id="auth-username-input" type="text" class="field-input" value="${escapeHtml(auth.username)}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="auth-password-input">PayPal Client Secret (BasicAuth)</label>
+          <input id="auth-password-input" type="${secretInputType}" class="field-input" value="${escapeHtml(auth.password)}" />
+        </div>
+      `;
+    } else {
+      authHtml += `
+        <div class="field-group">
+          <label class="field-label" for="auth-bearer-input">OAuth2 Bearer Access Token</label>
+          <input id="auth-bearer-input" type="${secretInputType}" class="field-input" value="${escapeHtml(auth.bearerToken)}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="auth-extra-header-input">${escapeHtml(pg.extraAuthHeaderName || 'PayPal-Partner-Attribution-Id')} (선택)</label>
+          <input id="auth-extra-header-input" type="text" class="field-input" value="${escapeHtml(auth.extraHeaderValue)}" placeholder="${escapeHtml(pg.extraAuthHeaderPlaceholder || '')}" />
+        </div>
+      `;
+    }
   } else if (pg.authType === 'BEARER' || pg.authType === 'BEARER_WITH_CONNECT') {
     authHtml += `
       <div class="field-group">
@@ -618,7 +665,7 @@ async function executeCurrentApi() {
     apiId: api.id,
     targetMode: state.targetMode,
     endpointEnvironment: isLiveTarget && envMode !== 'SINGLE' ? envMode : null,
-    subdomainPrefix: (isLiveTarget && pg.id === 'checkoutcom' && envMode !== 'CUSTOM')
+    subdomainPrefix: (isLiveTarget && (pg.id === 'checkoutcom' || pg.id === 'naverpay') && envMode !== 'CUSTOM')
       ? ((state.subdomainPerPg[pg.id] || '').trim() || null)
       : null,
     simulateOutcome: state.simulateOutcome,
