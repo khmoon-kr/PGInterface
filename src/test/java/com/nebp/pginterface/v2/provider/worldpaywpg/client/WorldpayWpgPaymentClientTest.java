@@ -391,6 +391,63 @@ class WorldpayWpgPaymentClientTest {
         server.verify();
     }
 
+    /**
+     * 단일 {@link WorldpayWpgPaymentClient} Bean에서 {@code forEnvironment(EndpointEnvironment)}를 통해
+     * 샌드박스({@code https://secure-test.worldpay.com})와 운영({@code https://secure.worldpay.com})
+     * XML 엔드포인트로 동적 전환하고 비허용 도메인을 거부하는지 검증합니다.
+     */
+    @Test
+    void switchesBetweenSandboxAndLiveEndpointsPerRequestUsingForEnvironment() {
+        String okXml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <paymentService version="1.4" merchantCode="MERCHANT_KR_01">
+                  <reply>
+                    <orderStatus orderCode="ORD-WPG-ENV-01">
+                      <payment>
+                        <paymentMethod>VISA-SSL</paymentMethod>
+                        <lastEvent>AUTHORISED</lastEvent>
+                      </payment>
+                    </orderStatus>
+                  </reply>
+                </paymentService>
+                """;
+
+        server.expect(requestTo("https://secure-test.worldpay.com/jsp/merchant/xml/paymentService.jsp"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, expectedBasic("wpg_xml_user_a", "wpg_xml_secret_a")))
+                .andRespond(withSuccess(okXml, TEXT_XML_UTF8));
+
+        server.expect(requestTo("https://secure.worldpay.com/jsp/merchant/xml/paymentService.jsp"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, expectedBasic("wpg_xml_user_b", "wpg_xml_secret_b")))
+                .andRespond(withSuccess(okXml, TEXT_XML_UTF8));
+
+        WorldpayWpgPaymentRequest req = WorldpayWpgPaymentRequest.ofToken(
+                "MERCHANT_KR_01",
+                "ORD-WPG-ENV-01",
+                "Env Routing Test",
+                WorldpayWpgAmountInfo.of("GBP", 2, 1200L),
+                WorldpayWpgTokenInstrument.merchantToken("tok_env_01", null),
+                null,
+                null
+        );
+
+        WorldpayWpgPaymentResponse sandboxRes = client
+                .forEnvironment(com.nebp.pginterface.v2.core.http.EndpointEnvironment.SANDBOX)
+                .authorize(STORE_A_AUTH, req);
+        WorldpayWpgPaymentResponse liveRes = client
+                .forEnvironment(com.nebp.pginterface.v2.core.http.EndpointEnvironment.LIVE)
+                .authorize(STORE_B_AUTH, req);
+
+        assertThat(sandboxRes.lastEvent()).isEqualTo("AUTHORISED");
+        assertThat(liveRes.lastEvent()).isEqualTo("AUTHORISED");
+
+        assertThatThrownBy(() -> client.withBaseUrl("https://attacker.example.com"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        server.verify();
+    }
+
     private static String expectedBasic(String user, String pass) {
         String raw = user + ":" + pass;
         return "Basic " + Base64.getEncoder().encodeToString(raw.getBytes(StandardCharsets.UTF_8));

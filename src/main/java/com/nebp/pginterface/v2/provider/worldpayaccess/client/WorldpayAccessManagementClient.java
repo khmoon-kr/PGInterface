@@ -2,6 +2,7 @@ package com.nebp.pginterface.v2.provider.worldpayaccess.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nebp.pginterface.v2.core.http.BasicAuth;
+import com.nebp.pginterface.v2.core.http.EndpointEnvironment;
 import com.nebp.pginterface.v2.core.support.ActionUriValidator;
 import com.nebp.pginterface.v2.provider.worldpayaccess.config.WorldpayAccessProperties;
 import com.nebp.pginterface.v2.provider.worldpayaccess.exception.WorldpayAccessApiException;
@@ -25,9 +26,9 @@ import org.springframework.web.client.RestClient;
  * 결제 상태 조회, 매입(전액·부분), 승인 취소(전액·부분), 환불(전액·부분), 역거래 및 증액 승인을
  * 1:1로 호출하는 사후관리 클라이언트 컴포넌트입니다.
  *
- * <p>상위 애플리케이션이 DB에 저장해 둔 원문 {@code href}를 전달받아 {@link ActionUriValidator}로
- * 허용 Origin 및 공식 {@code *.access.worldpay.com} HTTPS 도메인을 검증한 뒤
- * {@code RestClient.uri(URI)}로 호출하여 퍼센트 이중 인코딩과 SSRF·인증 헤더 유출을 방지합니다.
+ * <p>운영({@code https://access.worldpay.com})과 샌드박스({@code https://try.access.worldpay.com})의
+ * HATEOAS 링크 Origin 및 상대 경로 기준을 {@link #forEnvironment(EndpointEnvironment)}로 전환할 수 있으며,
+ * {@link ActionUriValidator}로 허용 Origin·도메인을 검증한 뒤 {@code RestClient.uri(URI)}로 호출합니다.
  *
  * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Manage Payments API (2024-06-01)</a>
  * @see <a href="https://docs.worldpay.com/access/products/reference/api-principles">Worldpay Access - API Principles (HATEOAS Links and Actions)</a>
@@ -44,7 +45,7 @@ public class WorldpayAccessManagementClient {
      * 주입받아 사후관리 클라이언트를 초기화합니다.
      *
      * @param restClient {@code worldpayAccessRestClient} 한정자로 주입되는 전용 기반 {@link RestClient}
-     * @param properties 월드페이 엑세스 기본 URL·버전 프로퍼티
+     * @param properties 월드페이 엑세스 운영·샌드박스 URL·버전 프로퍼티
      * @param objectMapper 오류 본문 파싱용 {@link ObjectMapper}
      */
     public WorldpayAccessManagementClient(
@@ -58,58 +59,65 @@ public class WorldpayAccessManagementClient {
     }
 
     /**
-     * 결제 응답의 {@code _links.self.href} HATEOAS 링크로 {@code GET} 요청을 보내
-     * 현재 결제 상태({@code lastEvent})와 실행 가능한 후속 {@code _actions}를 조회합니다.
+     * 하부 커넥션 풀·인터셉터를 공유하면서 지정한 {@link EndpointEnvironment}(운영 {@code LIVE} 또는
+     * 샌드박스 {@code SANDBOX}) 기준 URL이 바인딩된 불변 사후관리 클라이언트 뷰를 반환합니다.
+     *
+     * @param environment 호출할 대상 엔드포인트 환경
+     * @return 대상 환경이 적용된 {@link WorldpayAccessManagementClient} 뷰
+     * @see <a href="https://docs.worldpay.com/access/products/reference/api-principles">Worldpay Access - Environments (Try &amp; Live)</a>
+     */
+    public WorldpayAccessManagementClient forEnvironment(EndpointEnvironment environment) {
+        return new WorldpayAccessManagementClient(
+                restClient,
+                properties.withEnvironment(environment),
+                objectMapper
+        );
+    }
+
+    /**
+     * 결제 응답의 {@code _links.self.href} HATEOAS 링크로 {@code GET} 요청을 보내 현재 결제 상태를 조회합니다.
      *
      * @param auth 스토어별 월드페이 엑세스 HTTP Basic 인증 정보
      * @param selfHref 결제 응답에서 수신한 {@code _links.self.href} 원문 URL
      * @return 조회된 결제 상태 {@link WorldpayAccessQueryResponse}
-     * @throws NullPointerException {@code auth}가 {@code null}인 경우
-     * @throws IllegalArgumentException {@code selfHref}가 비어 있거나 허용되지 않은 Origin/경로인 경우
      * @throws WorldpayAccessApiException 월드페이가 HTTP {@code 4xx}/{@code 5xx} 오류를 반환한 경우
      * @throws WorldpayAccessTransportException 타임아웃·네트워크 장애로 응답을 받지 못한 경우
-     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Payment Query Request (GET /api/payments/{linkData})</a>
+     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Payment Query Request</a>
      */
     public WorldpayAccessQueryResponse queryPayment(BasicAuth auth, String selfHref) {
         return WorldpayAccessClientSupport.getAction(
-                restClient, auth, selfHref, properties.baseUrl(),
+                restClient, auth, selfHref, properties.activeBaseUrl(), properties,
                 "selfHref", "queryPayment", objectMapper, WorldpayAccessQueryResponse.class
         );
     }
 
     /**
-     * 승인된 결제의 전액 매입을 위해 {@code _actions.settlePayment.href} HATEOAS 링크를
-     * 요청 본문 없이 {@code POST}로 호출합니다.
+     * 승인된 결제의 전액 매입을 위해 {@code _actions.settlePayment.href} 링크를 {@code POST}로 호출합니다.
      *
      * @param auth 스토어별 월드페이 엑세스 HTTP Basic 인증 정보
      * @param settleHref {@code _actions.settlePayment.href} 원문 URL
      * @return 매입 접수 결과 {@link WorldpayAccessManagementResponse}
-     * @throws NullPointerException {@code auth}가 {@code null}인 경우
-     * @throws IllegalArgumentException {@code settleHref}가 비어 있거나 허용되지 않은 Origin/경로인 경우
      * @throws WorldpayAccessApiException 월드페이가 HTTP {@code 4xx}/{@code 5xx} 오류를 반환한 경우
      * @throws WorldpayAccessTransportException 타임아웃·네트워크 장애로 응답을 받지 못한 경우
-     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments/settle">Worldpay Access - Submit a Payment Settle Request (POST /api/payments/{linkData}/settlements)</a>
+     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments/settle">Worldpay Access - Settle Payment</a>
      */
     public WorldpayAccessManagementResponse settle(BasicAuth auth, String settleHref) {
         return WorldpayAccessClientSupport.postEmptyAction(
-                restClient, auth, settleHref, properties.baseUrl(),
+                restClient, auth, settleHref, properties.activeBaseUrl(), properties,
                 "settleHref", "settle", objectMapper, WorldpayAccessManagementResponse.class
         );
     }
 
     /**
-     * 승인된 결제의 일부 금액만 부분 매입하기 위해 {@code _actions.partiallySettlePayment.href}
-     * HATEOAS 링크를 {@code POST}로 호출합니다.
+     * 승인된 결제의 일부 금액만 부분 매입하기 위해 {@code _actions.partiallySettlePayment.href}를 호출합니다.
      *
      * @param auth 스토어별 월드페이 엑세스 HTTP Basic 인증 정보
      * @param partialSettleHref {@code _actions.partiallySettlePayment.href} 원문 URL
      * @param request 부분 매입 금액·통화·참조번호·시퀀스 요청 DTO
      * @return 부분 매입 접수 결과 {@link WorldpayAccessManagementResponse}
-     * @throws NullPointerException {@code auth} 또는 {@code request}가 {@code null}인 경우
-     * @throws IllegalArgumentException {@code partialSettleHref}가 비어 있거나 허용되지 않은 Origin/경로인 경우
      * @throws WorldpayAccessApiException 월드페이가 HTTP {@code 4xx}/{@code 5xx} 오류를 반환한 경우
      * @throws WorldpayAccessTransportException 타임아웃·네트워크 장애로 응답을 받지 못한 경우
-     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Submit a Payment Partial Settle Request (POST /api/payments/{linkData}/partialSettlements)</a>
+     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Partial Settle</a>
      */
     public WorldpayAccessManagementResponse partialSettle(
             BasicAuth auth,
@@ -117,45 +125,39 @@ public class WorldpayAccessManagementClient {
             WorldpayAccessPartialSettleRequest request
     ) {
         return WorldpayAccessClientSupport.postJsonAction(
-                restClient, auth, partialSettleHref, properties.baseUrl(),
+                restClient, auth, partialSettleHref, properties.activeBaseUrl(), properties,
                 "partialSettleHref", request, "partialSettle", objectMapper,
                 WorldpayAccessManagementResponse.class
         );
     }
 
     /**
-     * 매입 전 승인 상태 결제를 전액 승인 취소하기 위해 {@code _actions.cancelPayment.href}
-     * HATEOAS 링크를 요청 본문 없이 {@code POST}로 호출합니다.
+     * 매입 전 승인 결제를 전액 승인 취소하기 위해 {@code _actions.cancelPayment.href}를 본문 없이 호출합니다.
      *
      * @param auth 스토어별 월드페이 엑세스 HTTP Basic 인증 정보
      * @param cancelHref {@code _actions.cancelPayment.href} 원문 URL
      * @return 승인 취소 접수 결과 {@link WorldpayAccessManagementResponse}
-     * @throws NullPointerException {@code auth}가 {@code null}인 경우
-     * @throws IllegalArgumentException {@code cancelHref}가 비어 있거나 허용되지 않은 Origin/경로인 경우
      * @throws WorldpayAccessApiException 월드페이가 HTTP {@code 4xx}/{@code 5xx} 오류를 반환한 경우
      * @throws WorldpayAccessTransportException 타임아웃·네트워크 장애로 응답을 받지 못한 경우
-     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments/cancel">Worldpay Access - Submit a Payment Cancel Request (POST /api/payments/{linkData}/cancellations)</a>
+     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments/cancel">Worldpay Access - Cancel Payment</a>
      */
     public WorldpayAccessManagementResponse cancel(BasicAuth auth, String cancelHref) {
         return WorldpayAccessClientSupport.postEmptyAction(
-                restClient, auth, cancelHref, properties.baseUrl(),
+                restClient, auth, cancelHref, properties.activeBaseUrl(), properties,
                 "cancelHref", "cancel", objectMapper, WorldpayAccessManagementResponse.class
         );
     }
 
     /**
-     * 매입 전 승인 상태 결제를 취소 참조 번호({@code reference})와 함께 전액 승인 취소하기 위해
-     * {@code _actions.cancelPayment.href} HATEOAS 링크를 {@code POST}로 호출합니다.
+     * 매입 전 승인 결제를 취소 참조 번호와 함께 전액 취소하기 위해 {@code _actions.cancelPayment.href}를 호출합니다.
      *
      * @param auth 스토어별 월드페이 엑세스 HTTP Basic 인증 정보
      * @param cancelHref {@code _actions.cancelPayment.href} 원문 URL
      * @param request 취소 참조 번호를 담은 요청 DTO
      * @return 승인 취소 접수 결과 {@link WorldpayAccessManagementResponse}
-     * @throws NullPointerException {@code auth} 또는 {@code request}가 {@code null}인 경우
-     * @throws IllegalArgumentException {@code cancelHref}가 비어 있거나 허용되지 않은 Origin/경로인 경우
      * @throws WorldpayAccessApiException 월드페이가 HTTP {@code 4xx}/{@code 5xx} 오류를 반환한 경우
      * @throws WorldpayAccessTransportException 타임아웃·네트워크 장애로 응답을 받지 못한 경우
-     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments/cancel">Worldpay Access - Submit a Payment Cancel Request (POST /api/payments/{linkData}/cancellations)</a>
+     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments/cancel">Worldpay Access - Cancel Payment</a>
      */
     public WorldpayAccessManagementResponse cancel(
             BasicAuth auth,
@@ -163,25 +165,22 @@ public class WorldpayAccessManagementClient {
             WorldpayAccessCancelRequest request
     ) {
         return WorldpayAccessClientSupport.postJsonAction(
-                restClient, auth, cancelHref, properties.baseUrl(),
+                restClient, auth, cancelHref, properties.activeBaseUrl(), properties,
                 "cancelHref", request, "cancel", objectMapper,
                 WorldpayAccessManagementResponse.class
         );
     }
 
     /**
-     * 매입 전 승인 상태 결제의 일부 금액을 부분 승인 취소하기 위해
-     * {@code _actions.partiallyCancelPayment.href} HATEOAS 링크를 {@code POST}로 호출합니다.
+     * 매입 전 승인 결제의 일부 금액을 부분 승인 취소하기 위해 {@code _actions.partiallyCancelPayment.href}를 호출합니다.
      *
      * @param auth 스토어별 월드페이 엑세스 HTTP Basic 인증 정보
      * @param partialCancelHref {@code _actions.partiallyCancelPayment.href} 원문 URL
      * @param request 부분 취소 금액·통화·참조번호 요청 DTO
      * @return 부분 취소 접수 결과 {@link WorldpayAccessManagementResponse}
-     * @throws NullPointerException {@code auth} 또는 {@code request}가 {@code null}인 경우
-     * @throws IllegalArgumentException {@code partialCancelHref}가 비어 있거나 허용되지 않은 Origin/경로인 경우
      * @throws WorldpayAccessApiException 월드페이가 HTTP {@code 4xx}/{@code 5xx} 오류를 반환한 경우
      * @throws WorldpayAccessTransportException 타임아웃·네트워크 장애로 응답을 받지 못한 경우
-     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Submit a Payment Partial Cancel Request (POST /api/payments/{linkData}/partialCancellations)</a>
+     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Partial Cancel</a>
      */
     public WorldpayAccessManagementResponse partialCancel(
             BasicAuth auth,
@@ -189,45 +188,39 @@ public class WorldpayAccessManagementClient {
             WorldpayAccessPartialCancelRequest request
     ) {
         return WorldpayAccessClientSupport.postJsonAction(
-                restClient, auth, partialCancelHref, properties.baseUrl(),
+                restClient, auth, partialCancelHref, properties.activeBaseUrl(), properties,
                 "partialCancelHref", request, "partialCancel", objectMapper,
                 WorldpayAccessManagementResponse.class
         );
     }
 
     /**
-     * 매입 완료된 결제의 전액 환불을 위해 {@code _actions.refundPayment.href} HATEOAS 링크를
-     * 요청 본문 없이 {@code POST}로 호출합니다.
+     * 매입 완료 결제의 전액 환불을 위해 {@code _actions.refundPayment.href}를 본문 없이 호출합니다.
      *
      * @param auth 스토어별 월드페이 엑세스 HTTP Basic 인증 정보
      * @param refundHref {@code _actions.refundPayment.href} 원문 URL
      * @return 환불 접수 결과 {@link WorldpayAccessManagementResponse}
-     * @throws NullPointerException {@code auth}가 {@code null}인 경우
-     * @throws IllegalArgumentException {@code refundHref}가 비어 있거나 허용되지 않은 Origin/경로인 경우
      * @throws WorldpayAccessApiException 월드페이가 HTTP {@code 4xx}/{@code 5xx} 오류를 반환한 경우
      * @throws WorldpayAccessTransportException 타임아웃·네트워크 장애로 응답을 받지 못한 경우
-     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Submit a Payment Refund Request (POST /api/payments/{linkData}/refunds)</a>
+     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Refund Payment</a>
      */
     public WorldpayAccessManagementResponse refund(BasicAuth auth, String refundHref) {
         return WorldpayAccessClientSupport.postEmptyAction(
-                restClient, auth, refundHref, properties.baseUrl(),
+                restClient, auth, refundHref, properties.activeBaseUrl(), properties,
                 "refundHref", "refund", objectMapper, WorldpayAccessManagementResponse.class
         );
     }
 
     /**
-     * 매입 완료된 결제의 일부 금액을 부분 환불하기 위해 {@code _actions.partiallyRefundPayment.href}
-     * HATEOAS 링크를 {@code POST}로 호출합니다.
+     * 매입 완료 결제의 일부 금액을 부분 환불하기 위해 {@code _actions.partiallyRefundPayment.href}를 호출합니다.
      *
      * @param auth 스토어별 월드페이 엑세스 HTTP Basic 인증 정보
      * @param partialRefundHref {@code _actions.partiallyRefundPayment.href} 원문 URL
      * @param request 부분 환불 금액·통화·참조번호 요청 DTO
      * @return 부분 환불 접수 결과 {@link WorldpayAccessManagementResponse}
-     * @throws NullPointerException {@code auth} 또는 {@code request}가 {@code null}인 경우
-     * @throws IllegalArgumentException {@code partialRefundHref}가 비어 있거나 허용되지 않은 Origin/경로인 경우
      * @throws WorldpayAccessApiException 월드페이가 HTTP {@code 4xx}/{@code 5xx} 오류를 반환한 경우
      * @throws WorldpayAccessTransportException 타임아웃·네트워크 장애로 응답을 받지 못한 경우
-     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments/partialrefund">Worldpay Access - Submit a Payment Partial Refund Request (POST /api/payments/{linkData}/partialRefunds)</a>
+     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments/partialrefund">Worldpay Access - Partial Refund</a>
      */
     public WorldpayAccessManagementResponse partialRefund(
             BasicAuth auth,
@@ -235,48 +228,39 @@ public class WorldpayAccessManagementClient {
             WorldpayAccessPartialRefundRequest request
     ) {
         return WorldpayAccessClientSupport.postJsonAction(
-                restClient, auth, partialRefundHref, properties.baseUrl(),
+                restClient, auth, partialRefundHref, properties.activeBaseUrl(), properties,
                 "partialRefundHref", request, "partialRefund", objectMapper,
                 WorldpayAccessManagementResponse.class
         );
     }
 
     /**
-     * 결제 경과 시간에 따라 취소 또는 환불로 자동 처리되는 역거래(Reversal)를 요청하기 위해
-     * {@code _actions.reversePayment.href} HATEOAS 링크를 본문 없이 {@code POST}로 호출합니다.
+     * 역거래(Reversal)를 요청하기 위해 {@code _actions.reversePayment.href}를 본문 없이 호출합니다.
      *
      * @param auth 스토어별 월드페이 엑세스 HTTP Basic 인증 정보
      * @param reverseHref {@code _actions.reversePayment.href} 원문 URL
      * @return 역거래 접수 결과 {@link WorldpayAccessManagementResponse}
-     * @throws NullPointerException {@code auth}가 {@code null}인 경우
-     * @throws IllegalArgumentException {@code reverseHref}가 비어 있거나 허용되지 않은 Origin/경로인 경우
      * @throws WorldpayAccessApiException 월드페이가 HTTP {@code 4xx}/{@code 5xx} 오류를 반환한 경우
      * @throws WorldpayAccessTransportException 타임아웃·네트워크 장애로 응답을 받지 못한 경우
-     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Submit a Payment Reverse Request (POST /api/payments/{linkData}/reversals)</a>
+     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Reverse Payment</a>
      */
     public WorldpayAccessManagementResponse reverse(BasicAuth auth, String reverseHref) {
         return WorldpayAccessClientSupport.postEmptyAction(
-                restClient, auth, reverseHref, properties.baseUrl(),
+                restClient, auth, reverseHref, properties.activeBaseUrl(), properties,
                 "reverseHref", "reverse", objectMapper, WorldpayAccessManagementResponse.class
         );
     }
 
     /**
-     * 매입 전 추정 승인(Estimated Authorization) 결제의 승인 한도를 증액하기 위해
-     * {@code _actions.increaseAuthorizedAmount.href} HATEOAS 링크를 {@code POST}로 호출합니다.
-     *
-     * <p>증액 성공 시 새로운 누적 금액({@code amounts.totalAuthorized})과 갱신된 후속 매입·취소용
-     * {@code _actions} 링크가 반환됩니다.
+     * 추정 승인 결제의 승인 한도를 증액하기 위해 {@code _actions.increaseAuthorizedAmount.href}를 호출합니다.
      *
      * @param auth 스토어별 월드페이 엑세스 HTTP Basic 인증 정보
      * @param incrementalAuthHref {@code _actions.increaseAuthorizedAmount.href} 원문 URL
      * @param request 증액할 금액 및 통화 요청 DTO
-     * @return 증액 승인 결과 및 갱신된 HATEOAS 링크 {@link WorldpayAccessPaymentResponse}
-     * @throws NullPointerException {@code auth} 또는 {@code request}가 {@code null}인 경우
-     * @throws IllegalArgumentException {@code incrementalAuthHref}가 비어 있거나 허용되지 않은 Origin/경로인 경우
+     * @return 증액 승인 결과 {@link WorldpayAccessPaymentResponse}
      * @throws WorldpayAccessApiException 월드페이가 HTTP {@code 4xx}/{@code 5xx} 오류를 반환한 경우
      * @throws WorldpayAccessTransportException 타임아웃·네트워크 장애로 응답을 받지 못한 경우
-     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Submit a Payment Incremental Authorization Request (POST /api/payments/{linkData}/incrementalAuthorizations)</a>
+     * @see <a href="https://docs.worldpay.com/access/products/payments/openapi/manage-payments">Worldpay Access - Incremental Authorization</a>
      */
     public WorldpayAccessPaymentResponse incrementalAuthorize(
             BasicAuth auth,
@@ -284,7 +268,7 @@ public class WorldpayAccessManagementClient {
             WorldpayAccessIncrementalAuthRequest request
     ) {
         return WorldpayAccessClientSupport.postJsonAction(
-                restClient, auth, incrementalAuthHref, properties.baseUrl(),
+                restClient, auth, incrementalAuthHref, properties.activeBaseUrl(), properties,
                 "incrementalAuthHref", request, "incrementalAuthorize", objectMapper,
                 WorldpayAccessPaymentResponse.class
         );

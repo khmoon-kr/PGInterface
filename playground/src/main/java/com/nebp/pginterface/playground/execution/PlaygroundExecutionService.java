@@ -14,6 +14,7 @@ import com.nebp.pginterface.v2.core.exception.ExternalApiException;
 import com.nebp.pginterface.v2.core.exception.ExternalTransportException;
 import com.nebp.pginterface.v2.core.http.BasicAuth;
 import com.nebp.pginterface.v2.core.http.BearerAuth;
+import com.nebp.pginterface.v2.core.http.EndpointEnvironment;
 import com.nebp.pginterface.v2.core.http.HeaderAuth;
 import com.nebp.pginterface.v2.core.http.HttpAuth;
 import com.nebp.pginterface.v2.core.http.RestClientOptions;
@@ -80,7 +81,6 @@ import com.nebp.pginterface.v2.provider.worldpaywpg.request.WorldpayWpgOrderInqu
 import com.nebp.pginterface.v2.provider.worldpaywpg.request.WorldpayWpgPaymentRequest;
 import com.nebp.pginterface.v2.provider.worldpaywpg.request.WorldpayWpgRefundRequest;
 import com.nebp.pginterface.v2.provider.worldpaywpg.request.WorldpayWpgThreeDsCompleteRequest;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -92,11 +92,22 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
 /**
- * 플레이그라운드 화면에서 입력한 JSON 페이로드와 인증 정보를 실제 {@code com.nebp.pginterface.v2}
- * 클라이언트 Bean 규격으로 역직렬화·호출하고, 응답 DTO와 마스킹된 와이어 로그를 수집하는 실행 서비스입니다.
+ * 플레이그라운드 화면에서 입력한 JSON 페이로드, 대상 환경(Sandbox / Live / Custom URL / Subdomain) 및 인증 정보를
+ * 실제 {@code com.nebp.pginterface.v2} 클라이언트 Bean 규격으로 역직렬화·호출하고,
+ * 응답 DTO와 마스킹된 와이어 로그를 수집하는 실행 서비스입니다.
  */
 @Service
 public class PlaygroundExecutionService {
+
+    public record ResolvedTarget(
+            boolean mockMode,
+            String resolvedEnvironment,
+            EndpointEnvironment sdkEnvironment,
+            boolean customUrlOverride,
+            String subdomainPrefix,
+            String effectiveBaseUrl
+    ) {
+    }
 
     private final ObjectMapper objectMapper;
     private final WireLogCapture wireLogCapture;
@@ -109,6 +120,16 @@ public class PlaygroundExecutionService {
     private final RestClient omiseRestClient;
     private final RestClient stripeRestClient;
 
+    private final WorldpayAccessProperties worldpayAccessProperties;
+    private final WorldpayAccessPaymentClient worldpayAccessPaymentClientBean;
+    private final WorldpayAccessManagementClient worldpayAccessManagementClientBean;
+    private final WorldpayWpgProperties worldpayWpgProperties;
+    private final WorldpayWpgPaymentClient worldpayWpgPaymentClientBean;
+    private final WorldpayWpgModificationClient worldpayWpgModificationClientBean;
+    private final CheckoutComProperties checkoutComProperties;
+    private final CheckoutComSessionClient checkoutComSessionClientBean;
+    private final CheckoutComPaymentClient checkoutComPaymentClientBean;
+
     public PlaygroundExecutionService(
             ObjectMapper objectMapper,
             WireLogCapture wireLogCapture,
@@ -118,7 +139,16 @@ public class PlaygroundExecutionService {
             @Qualifier("worldpayWpgRestClient") RestClient worldpayWpgRestClient,
             @Qualifier("checkoutComRestClient") RestClient checkoutComRestClient,
             @Qualifier("omiseRestClient") RestClient omiseRestClient,
-            @Qualifier("stripeRestClient") RestClient stripeRestClient
+            @Qualifier("stripeRestClient") RestClient stripeRestClient,
+            WorldpayAccessProperties worldpayAccessProperties,
+            WorldpayAccessPaymentClient worldpayAccessPaymentClientBean,
+            WorldpayAccessManagementClient worldpayAccessManagementClientBean,
+            WorldpayWpgProperties worldpayWpgProperties,
+            WorldpayWpgPaymentClient worldpayWpgPaymentClientBean,
+            WorldpayWpgModificationClient worldpayWpgModificationClientBean,
+            CheckoutComProperties checkoutComProperties,
+            CheckoutComSessionClient checkoutComSessionClientBean,
+            CheckoutComPaymentClient checkoutComPaymentClientBean
     ) {
         this.objectMapper = objectMapper;
         this.wireLogCapture = wireLogCapture;
@@ -129,6 +159,15 @@ public class PlaygroundExecutionService {
         this.checkoutComRestClient = checkoutComRestClient;
         this.omiseRestClient = omiseRestClient;
         this.stripeRestClient = stripeRestClient;
+        this.worldpayAccessProperties = worldpayAccessProperties;
+        this.worldpayAccessPaymentClientBean = worldpayAccessPaymentClientBean;
+        this.worldpayAccessManagementClientBean = worldpayAccessManagementClientBean;
+        this.worldpayWpgProperties = worldpayWpgProperties;
+        this.worldpayWpgPaymentClientBean = worldpayWpgPaymentClientBean;
+        this.worldpayWpgModificationClientBean = worldpayWpgModificationClientBean;
+        this.checkoutComProperties = checkoutComProperties;
+        this.checkoutComSessionClientBean = checkoutComSessionClientBean;
+        this.checkoutComPaymentClientBean = checkoutComPaymentClientBean;
     }
 
     public PlaygroundExecuteResult execute(PlaygroundExecuteCommand cmd, int localPort) {
@@ -141,6 +180,7 @@ public class PlaygroundExecutionService {
                 : traceId;
 
         long startNanos = System.nanoTime();
+        String resolvedEnv = mockMode ? "MOCK" : "SANDBOX";
         String effectiveBaseUrl = "";
         wireLogCapture.start();
 
@@ -148,8 +188,10 @@ public class PlaygroundExecutionService {
             if (!StringUtils.hasText(cmd.pgId()) || !StringUtils.hasText(cmd.apiId())) {
                 throw new IllegalArgumentException("pgId와 apiId는 필수입니다.");
             }
-            effectiveBaseUrl = resolveBaseUrl(cmd.pgId(), mockMode, cmd.baseUrlOverride(), localPort, traceSlot);
-            Object sdkResponse = dispatch(cmd, mockMode, effectiveBaseUrl);
+            ResolvedTarget target = resolveTargetEndpoint(cmd, localPort, traceSlot);
+            resolvedEnv = target.resolvedEnvironment();
+            effectiveBaseUrl = target.effectiveBaseUrl();
+            Object sdkResponse = dispatch(cmd, target);
             long durationMs = (System.nanoTime() - startNanos) / 1_000_000L;
             List<String> logs = wireLogCapture.finish();
             CapturedWire capturedWire = mockMode ? mockWireRegistry.consume(traceId) : null;
@@ -160,6 +202,7 @@ public class PlaygroundExecutionService {
                     200,
                     durationMs,
                     modeLabel,
+                    resolvedEnv,
                     effectiveBaseUrl,
                     sdkResponse.getClass().getSimpleName(),
                     "SDK 1:1 호출 및 응답 DTO 역직렬화 성공",
@@ -179,6 +222,7 @@ public class PlaygroundExecutionService {
                     apiEx.getHttpStatus().value(),
                     durationMs,
                     modeLabel,
+                    resolvedEnv,
                     effectiveBaseUrl,
                     apiEx.getClass().getSimpleName(),
                     apiEx.getMessage(),
@@ -203,6 +247,7 @@ public class PlaygroundExecutionService {
                     504,
                     durationMs,
                     modeLabel,
+                    resolvedEnv,
                     effectiveBaseUrl,
                     transportEx.getClass().getSimpleName(),
                     transportEx.getMessage(),
@@ -226,6 +271,7 @@ public class PlaygroundExecutionService {
                     400,
                     durationMs,
                     modeLabel,
+                    resolvedEnv,
                     effectiveBaseUrl,
                     root.getClass().getSimpleName(),
                     root.getMessage(),
@@ -238,38 +284,88 @@ public class PlaygroundExecutionService {
         }
     }
 
-    private String resolveBaseUrl(
-            String pgId,
-            boolean mockMode,
-            String baseUrlOverride,
-            int localPort,
-            String traceSlot
-    ) {
+    public ResolvedTarget resolveTargetEndpoint(PlaygroundExecuteCommand cmd, int localPort, String traceSlot) {
+        boolean mockMode = !"LIVE".equalsIgnoreCase(cmd.targetMode());
         if (mockMode) {
-            return "http://127.0.0.1:" + localPort + "/mock-pg/" + traceSlot + "/" + pgId;
+            String mockUrl = "http://127.0.0.1:" + localPort + "/mock-pg/" + traceSlot + "/" + cmd.pgId();
+            return new ResolvedTarget(true, "MOCK", EndpointEnvironment.SANDBOX, false, null, mockUrl);
         }
-        String candidate = StringUtils.hasText(baseUrlOverride)
-                ? RestClientOptions.validateBaseUrl(baseUrlOverride.trim())
-                : defaultLiveOrSandboxUrl(pgId);
-        if (!candidate.toLowerCase(Locale.ROOT).startsWith("https://")) {
-            throw new IllegalArgumentException("실제 외부 PG 호출(LIVE) 모드에서는 https:// Base URL만 허용됩니다.");
-        }
-        return candidate;
-    }
 
-    private static String defaultLiveOrSandboxUrl(String pgId) {
-        return switch (pgId) {
-            case "tosspayments" -> TossPaymentsProperties.DEFAULT_BASE_URL;
-            case "worldpayaccess" -> "https://try.access.worldpay.com";
-            case "worldpaywpg" -> "https://secure-test.worldpay.com";
-            case "checkoutcom" -> "https://api.sandbox.checkout.com";
-            case "omise" -> OmiseProperties.DEFAULT_BASE_URL;
-            case "stripe" -> StripeProperties.DEFAULT_BASE_URL;
-            default -> throw new IllegalArgumentException("지원하지 않는 PG 식별자입니다: " + pgId);
+        String envInput = StringUtils.hasText(cmd.endpointEnvironment())
+                ? cmd.endpointEnvironment().trim().toUpperCase(Locale.ROOT)
+                : "";
+        boolean explicitCustom = "CUSTOM".equals(envInput)
+                || (envInput.isEmpty() && StringUtils.hasText(cmd.baseUrlOverride()));
+
+        if (explicitCustom) {
+            if (!StringUtils.hasText(cmd.baseUrlOverride())) {
+                throw new IllegalArgumentException("직접 입력(CUSTOM) 환경에서는 https:// Base URL을 입력해야 합니다.");
+            }
+            String customUrl = requireHttpsUrl(RestClientOptions.validateBaseUrl(cmd.baseUrlOverride().trim()));
+            return new ResolvedTarget(false, "CUSTOM", EndpointEnvironment.SANDBOX, true, null, customUrl);
+        }
+
+        return switch (cmd.pgId()) {
+            case "worldpayaccess" -> {
+                EndpointEnvironment sdkEnv = parseSdkEnvironment(envInput);
+                String url = requireHttpsUrl(worldpayAccessProperties.resolveBaseUrl(sdkEnv));
+                yield new ResolvedTarget(false, sdkEnv.name(), sdkEnv, false, null, url);
+            }
+            case "worldpaywpg" -> {
+                EndpointEnvironment sdkEnv = parseSdkEnvironment(envInput);
+                String url = requireHttpsUrl(worldpayWpgProperties.resolveBaseUrl(sdkEnv));
+                yield new ResolvedTarget(false, sdkEnv.name(), sdkEnv, false, null, url);
+            }
+            case "checkoutcom" -> {
+                EndpointEnvironment sdkEnv = parseSdkEnvironment(envInput);
+                if (StringUtils.hasText(cmd.subdomainPrefix())) {
+                    String prefix = cmd.subdomainPrefix().trim();
+                    String url = requireHttpsUrl(CheckoutComProperties.resolveSubdomainBaseUrl(prefix, sdkEnv));
+                    yield new ResolvedTarget(false, sdkEnv.name(), sdkEnv, false, prefix, url);
+                }
+                String url = requireHttpsUrl(checkoutComProperties.resolveBaseUrl(sdkEnv));
+                yield new ResolvedTarget(false, sdkEnv.name(), sdkEnv, false, null, url);
+            }
+            case "tosspayments", "omise", "stripe" -> {
+                String defaultUrl = singleEndpointUrl(cmd.pgId());
+                if (StringUtils.hasText(cmd.baseUrlOverride())
+                        && !defaultUrl.equals(cmd.baseUrlOverride().trim())) {
+                    String customUrl = requireHttpsUrl(RestClientOptions.validateBaseUrl(cmd.baseUrlOverride().trim()));
+                    yield new ResolvedTarget(false, "CUSTOM", EndpointEnvironment.LIVE, true, null, customUrl);
+                }
+                yield new ResolvedTarget(false, "SINGLE", EndpointEnvironment.LIVE, false, null, defaultUrl);
+            }
+            default -> throw new IllegalArgumentException("지원하지 않는 PG 식별자입니다: " + cmd.pgId());
         };
     }
 
-    private Object dispatch(PlaygroundExecuteCommand cmd, boolean mockMode, String effectiveBaseUrl)
+    private static EndpointEnvironment parseSdkEnvironment(String envInput) {
+        if (!StringUtils.hasText(envInput) || "SANDBOX".equals(envInput)) {
+            return EndpointEnvironment.SANDBOX;
+        }
+        if ("LIVE".equals(envInput)) {
+            return EndpointEnvironment.LIVE;
+        }
+        throw new IllegalArgumentException("지원하지 않는 endpointEnvironment 값입니다: " + envInput);
+    }
+
+    private static String requireHttpsUrl(String url) {
+        if (!url.toLowerCase(Locale.ROOT).startsWith("https://")) {
+            throw new IllegalArgumentException("실제 외부 PG 호출(LIVE) 모드에서는 https:// Base URL만 허용됩니다.");
+        }
+        return url;
+    }
+
+    private static String singleEndpointUrl(String pgId) {
+        return switch (pgId) {
+            case "tosspayments" -> TossPaymentsProperties.DEFAULT_BASE_URL;
+            case "omise" -> OmiseProperties.DEFAULT_BASE_URL;
+            case "stripe" -> StripeProperties.DEFAULT_BASE_URL;
+            default -> throw new IllegalArgumentException("단일 엔드포인트 PG가 아닙니다: " + pgId);
+        };
+    }
+
+    private Object dispatch(PlaygroundExecuteCommand cmd, ResolvedTarget target)
             throws JsonProcessingException {
         Map<String, String> params = (cmd.pathParams() != null) ? cmd.pathParams() : Map.of();
         AuthInput authInput = (cmd.auth() != null) ? cmd.auth() : new AuthInput("", "", "", "");
@@ -277,12 +373,12 @@ public class PlaygroundExecutionService {
         String json = cmd.requestJson();
 
         return switch (cmd.pgId()) {
-            case "tosspayments" -> dispatchTossPayments(cmd.apiId(), effectiveBaseUrl, authInput, params, idem, json);
-            case "worldpayaccess" -> dispatchWorldpayAccess(cmd.apiId(), mockMode, effectiveBaseUrl, authInput, params, json);
-            case "worldpaywpg" -> dispatchWorldpayWpg(cmd.apiId(), effectiveBaseUrl, authInput, idem, cmd.extraParam(), json);
-            case "checkoutcom" -> dispatchCheckoutCom(cmd.apiId(), effectiveBaseUrl, authInput, params, idem, json);
-            case "omise" -> dispatchOmise(cmd.apiId(), effectiveBaseUrl, authInput, params, json);
-            case "stripe" -> dispatchStripe(cmd.apiId(), effectiveBaseUrl, authInput, params, idem, json);
+            case "tosspayments" -> dispatchTossPayments(cmd.apiId(), target.effectiveBaseUrl(), authInput, params, idem, json);
+            case "worldpayaccess" -> dispatchWorldpayAccess(cmd.apiId(), target, authInput, params, json);
+            case "worldpaywpg" -> dispatchWorldpayWpg(cmd.apiId(), target, authInput, idem, cmd.extraParam(), json);
+            case "checkoutcom" -> dispatchCheckoutCom(cmd.apiId(), target, authInput, params, idem, json);
+            case "omise" -> dispatchOmise(cmd.apiId(), target.effectiveBaseUrl(), authInput, params, json);
+            case "stripe" -> dispatchStripe(cmd.apiId(), target.effectiveBaseUrl(), authInput, params, idem, json);
             default -> throw new IllegalArgumentException("지원하지 않는 PG 식별자입니다: " + cmd.pgId());
         };
     }
@@ -321,21 +417,36 @@ public class PlaygroundExecutionService {
 
     private Object dispatchWorldpayAccess(
             String apiId,
-            boolean mockMode,
-            String baseUrl,
+            ResolvedTarget target,
             AuthInput authInput,
             Map<String, String> params,
             String json
     ) throws JsonProcessingException {
-        RestClient rc = worldpayAccessRestClient.mutate().baseUrl(baseUrl).build();
-        WorldpayAccessProperties props = new WorldpayAccessProperties(
-                baseUrl,
-                WorldpayAccessProperties.DEFAULT_API_VERSION,
-                Duration.ofSeconds(5),
-                Duration.ofSeconds(30)
-        );
-        WorldpayAccessPaymentClient paymentClient = new WorldpayAccessPaymentClient(rc, props, objectMapper);
-        WorldpayAccessManagementClient mgmtClient = new WorldpayAccessManagementClient(rc, props, objectMapper);
+        WorldpayAccessPaymentClient paymentClient;
+        WorldpayAccessManagementClient mgmtClient;
+        if (target.mockMode()) {
+            String mockUrl = target.effectiveBaseUrl();
+            RestClient rc = worldpayAccessRestClient.mutate().baseUrl(mockUrl).build();
+            WorldpayAccessProperties props = new WorldpayAccessProperties(
+                    mockUrl,
+                    mockUrl,
+                    EndpointEnvironment.LIVE,
+                    worldpayAccessProperties.apiVersion(),
+                    worldpayAccessProperties.connectTimeout(),
+                    worldpayAccessProperties.readTimeout()
+            );
+            paymentClient = new WorldpayAccessPaymentClient(rc, props, objectMapper);
+            mgmtClient = new WorldpayAccessManagementClient(rc, props, objectMapper);
+        } else if (target.customUrlOverride()) {
+            paymentClient = worldpayAccessPaymentClientBean.withBaseUrl(target.effectiveBaseUrl());
+            mgmtClient = worldpayAccessManagementClientBean.forEnvironment(target.sdkEnvironment());
+        } else {
+            paymentClient = worldpayAccessPaymentClientBean.forEnvironment(target.sdkEnvironment());
+            mgmtClient = worldpayAccessManagementClientBean.forEnvironment(target.sdkEnvironment());
+        }
+
+        boolean mockMode = target.mockMode();
+        String baseUrl = target.effectiveBaseUrl();
         BasicAuth auth = BasicAuth.of(
                 defaultIfBlank(authInput.username(), "wp_access_entity_user"),
                 defaultIfBlank(authInput.password(), "wp_access_mock_pwd")
@@ -417,15 +528,26 @@ public class PlaygroundExecutionService {
 
     private Object dispatchWorldpayWpg(
             String apiId,
-            String baseUrl,
+            ResolvedTarget target,
             AuthInput authInput,
             String idem,
             String extraParam,
             String json
     ) throws JsonProcessingException {
-        RestClient rc = worldpayWpgRestClient.mutate().baseUrl(baseUrl).build();
-        WorldpayWpgPaymentClient paymentClient = new WorldpayWpgPaymentClient(rc);
-        WorldpayWpgModificationClient modClient = new WorldpayWpgModificationClient(rc);
+        WorldpayWpgPaymentClient paymentClient;
+        WorldpayWpgModificationClient modClient;
+        if (target.mockMode()) {
+            RestClient rc = worldpayWpgRestClient.mutate().baseUrl(target.effectiveBaseUrl()).build();
+            paymentClient = new WorldpayWpgPaymentClient(rc);
+            modClient = new WorldpayWpgModificationClient(rc);
+        } else if (target.customUrlOverride()) {
+            paymentClient = worldpayWpgPaymentClientBean.withBaseUrl(target.effectiveBaseUrl());
+            modClient = worldpayWpgModificationClientBean.withBaseUrl(target.effectiveBaseUrl());
+        } else {
+            paymentClient = worldpayWpgPaymentClientBean.forEnvironment(target.sdkEnvironment());
+            modClient = worldpayWpgModificationClientBean.forEnvironment(target.sdkEnvironment());
+        }
+
         BasicAuth auth = BasicAuth.of(
                 defaultIfBlank(authInput.username(), "WPG_XML_MERCHANT_USER"),
                 defaultIfBlank(authInput.password(), "wpg_xml_mock_pwd")
@@ -452,16 +574,37 @@ public class PlaygroundExecutionService {
 
     private Object dispatchCheckoutCom(
             String apiId,
-            String baseUrl,
+            ResolvedTarget target,
             AuthInput authInput,
             Map<String, String> params,
             String idem,
             String json
     ) throws JsonProcessingException {
-        RestClient rc = checkoutComRestClient.mutate().baseUrl(baseUrl).build();
-        CheckoutComProperties props = new CheckoutComProperties(baseUrl, Duration.ofSeconds(5), Duration.ofSeconds(30));
-        CheckoutComSessionClient sessionClient = new CheckoutComSessionClient(rc, props, objectMapper);
-        CheckoutComPaymentClient paymentClient = new CheckoutComPaymentClient(rc, props, objectMapper);
+        CheckoutComSessionClient sessionClient;
+        CheckoutComPaymentClient paymentClient;
+        if (target.mockMode()) {
+            String mockUrl = target.effectiveBaseUrl();
+            RestClient rc = checkoutComRestClient.mutate().baseUrl(mockUrl).build();
+            CheckoutComProperties props = new CheckoutComProperties(
+                    mockUrl,
+                    mockUrl,
+                    EndpointEnvironment.LIVE,
+                    checkoutComProperties.connectTimeout(),
+                    checkoutComProperties.readTimeout()
+            );
+            sessionClient = new CheckoutComSessionClient(rc, props, objectMapper);
+            paymentClient = new CheckoutComPaymentClient(rc, props, objectMapper);
+        } else if (target.customUrlOverride()) {
+            sessionClient = checkoutComSessionClientBean.withBaseUrl(target.effectiveBaseUrl());
+            paymentClient = checkoutComPaymentClientBean.withBaseUrl(target.effectiveBaseUrl());
+        } else if (StringUtils.hasText(target.subdomainPrefix())) {
+            sessionClient = checkoutComSessionClientBean.forSubdomain(target.subdomainPrefix(), target.sdkEnvironment());
+            paymentClient = checkoutComPaymentClientBean.forSubdomain(target.subdomainPrefix(), target.sdkEnvironment());
+        } else {
+            sessionClient = checkoutComSessionClientBean.forEnvironment(target.sdkEnvironment());
+            paymentClient = checkoutComPaymentClientBean.forEnvironment(target.sdkEnvironment());
+        }
+
         BearerAuth auth = BearerAuth.of(defaultIfBlank(authInput.bearerToken(), "cko_sbox_secret_mockToken2026"));
 
         return switch (apiId) {

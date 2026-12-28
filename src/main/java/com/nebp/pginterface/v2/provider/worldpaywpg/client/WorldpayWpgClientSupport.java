@@ -2,7 +2,9 @@ package com.nebp.pginterface.v2.provider.worldpaywpg.client;
 
 import com.nebp.pginterface.v2.core.http.BasicAuth;
 import com.nebp.pginterface.v2.core.http.RestClientFactory;
+import com.nebp.pginterface.v2.core.http.RestClientOptions;
 import com.nebp.pginterface.v2.core.http.RestClientSupport;
+import com.nebp.pginterface.v2.core.support.ActionUriValidator;
 import com.nebp.pginterface.v2.provider.worldpaywpg.WorldpayWpgMasking;
 import com.nebp.pginterface.v2.provider.worldpaywpg.config.WorldpayWpgProperties;
 import com.nebp.pginterface.v2.provider.worldpaywpg.exception.WorldpayWpgApiException;
@@ -10,7 +12,9 @@ import com.nebp.pginterface.v2.provider.worldpaywpg.exception.WorldpayWpgTranspo
 import com.nebp.pginterface.v2.provider.worldpaywpg.response.WorldpayWpgModificationResponse;
 import com.nebp.pginterface.v2.provider.worldpaywpg.response.WorldpayWpgPaymentResponse;
 import java.io.IOException;
+import java.net.URI;
 import java.util.List;
+import java.util.Set;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatus;
@@ -21,13 +25,14 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
 /**
- * 월드페이 WPG 결제·사후관리 클라이언트가 공통으로 사용하는 XML HTTP 전송,
- * 3DS 세션 {@code Cookie} / {@code Set-Cookie} 처리, {@code Idempotency-Key} 적용 및
+ * 월드페이 WPG 결제·사후관리 클라이언트가 공통으로 사용하는 운영/샌드박스 동적 Base URL 검증,
+ * XML HTTP 전송, 3DS 세션 {@code Cookie} / {@code Set-Cookie} 처리, {@code Idempotency-Key} 적용 및
  * HTTP·XML 오류 변환 헬퍼 클래스입니다.
  */
 final class WorldpayWpgClientSupport {
 
     private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+    static final Set<String> ALLOWED_HTTPS_DOMAINS = Set.of("worldpay.com");
 
     /**
      * 내부 헬퍼 클래스의 인스턴스화를 방지하는 private 생성자입니다.
@@ -36,11 +41,48 @@ final class WorldpayWpgClientSupport {
     }
 
     /**
+     * 스토어별 동적 Base URL 오버라이드가 프로퍼티의 운영/샌드박스 URL과 동일 Origin이거나
+     * 공식 {@code *.worldpay.com} HTTPS 도메인에 속하고 루트 경로만 포함하는지 검증합니다.
+     *
+     * @param baseUrlOverride 검증할 Base URL 오버라이드
+     * @param properties 월드페이 WPG 프로퍼티
+     * @return 후행 슬래시가 제거된 검증 완료 Base URL
+     */
+    static String validateBaseUrlOverride(String baseUrlOverride, WorldpayWpgProperties properties) {
+        String normalized = RestClientOptions.validateBaseUrl(baseUrlOverride);
+        URI allowed;
+        try {
+            allowed = ActionUriValidator.requireAllowedUri(
+                    normalized, properties.activeBaseUrl(), ALLOWED_HTTPS_DOMAINS, "baseUrlOverride");
+        } catch (IllegalArgumentException primaryEx) {
+            allowed = null;
+            for (String altBase : List.of(properties.baseUrl(), properties.sandboxBaseUrl())) {
+                try {
+                    allowed = ActionUriValidator.requireAllowedUri(
+                            normalized, altBase, ALLOWED_HTTPS_DOMAINS, "baseUrlOverride");
+                    break;
+                } catch (IllegalArgumentException ignored) {
+                    // try next configured origin
+                }
+            }
+            if (allowed == null) {
+                throw primaryEx;
+            }
+        }
+        String rawPath = allowed.getRawPath();
+        if (StringUtils.hasText(rawPath) && !"/".equals(rawPath)) {
+            throw new IllegalArgumentException("baseUrlOverride must not contain a path prefix");
+        }
+        return normalized.endsWith("/") ? normalized.substring(0, normalized.length() - 1) : normalized;
+    }
+
+    /**
      * XML 요청 본문을 WPG {@code POST /jsp/merchant/xml/paymentService.jsp}로 전송하고
      * 응답 XML 및 {@code Set-Cookie} 헤더를 {@link WorldpayWpgPaymentResponse}로 변환합니다.
      *
      * @param baseClient 기반 {@link RestClient}
      * @param auth 스토어별 Basic 인증 정보
+     * @param baseUrlOverride 요청 단위 Base URL 오버라이드({@code null}이면 기본 URL 사용)
      * @param xmlPayload 전송할 UTF-8 XML 문자열
      * @param cookieHeader 3DS 2차 요청 시 회신할 {@code Cookie} 헤더 값(선택)
      * @param idempotencyKey WPG 멱등성 보장을 위한 {@code Idempotency-Key} 헤더 값(선택)
@@ -50,13 +92,14 @@ final class WorldpayWpgClientSupport {
     static WorldpayWpgPaymentResponse postPaymentXml(
             RestClient baseClient,
             BasicAuth auth,
+            String baseUrlOverride,
             String xmlPayload,
             String cookieHeader,
             String idempotencyKey,
             String operation
     ) {
         ResponseEntity<byte[]> entity = executeXmlPost(
-                baseClient, auth, xmlPayload, cookieHeader, idempotencyKey, operation);
+                baseClient, auth, baseUrlOverride, xmlPayload, cookieHeader, idempotencyKey, operation);
         HttpStatusCode status = (entity != null) ? entity.getStatusCode() : HttpStatus.OK;
         byte[] bodyBytes = (entity != null) ? entity.getBody() : null;
         String machineCookie = (entity != null) ? extractMachineCookie(entity.getHeaders()) : null;
@@ -68,6 +111,7 @@ final class WorldpayWpgClientSupport {
      *
      * @param baseClient 기반 {@link RestClient}
      * @param auth 스토어별 Basic 인증 정보
+     * @param baseUrlOverride 요청 단위 Base URL 오버라이드({@code null}이면 기본 URL 사용)
      * @param xmlPayload 전송할 UTF-8 XML 문자열
      * @param operation 실행 작업명
      * @return 역직렬화된 {@link WorldpayWpgModificationResponse}
@@ -75,22 +119,24 @@ final class WorldpayWpgClientSupport {
     static WorldpayWpgModificationResponse postModificationXml(
             RestClient baseClient,
             BasicAuth auth,
+            String baseUrlOverride,
             String xmlPayload,
             String operation
     ) {
         ResponseEntity<byte[]> entity = executeXmlPost(
-                baseClient, auth, xmlPayload, null, null, operation);
+                baseClient, auth, baseUrlOverride, xmlPayload, null, null, operation);
         HttpStatusCode status = (entity != null) ? entity.getStatusCode() : HttpStatus.OK;
         byte[] bodyBytes = (entity != null) ? entity.getBody() : null;
         return WorldpayWpgXmlParser.parseModificationResponse(status, bodyBytes, operation);
     }
 
     /**
-     * 동적 {@link BasicAuth}와 선택적 {@code Cookie}·{@code Idempotency-Key} 헤더를 적용해
+     * 동적 {@link BasicAuth}, 선택적 Base URL 오버라이드 및 {@code Cookie}·{@code Idempotency-Key} 헤더를 적용해
      * XML {@code POST} 호출을 실행하고 전송 장애를 {@link WorldpayWpgTransportException}으로 감쌉니다.
      *
      * @param baseClient 기반 {@link RestClient}
      * @param auth 스토어별 Basic 인증 정보
+     * @param baseUrlOverride 요청 단위 Base URL 오버라이드({@code null} 가능)
      * @param xmlPayload 전송할 XML 문자열
      * @param cookieHeader 선택적 {@code Cookie} 헤더 값
      * @param idempotencyKey 선택적 {@code Idempotency-Key} 헤더 값
@@ -100,12 +146,13 @@ final class WorldpayWpgClientSupport {
     private static ResponseEntity<byte[]> executeXmlPost(
             RestClient baseClient,
             BasicAuth auth,
+            String baseUrlOverride,
             String xmlPayload,
             String cookieHeader,
             String idempotencyKey,
             String operation
     ) {
-        RestClient authenticatedClient = RestClientFactory.withBasicAuth(baseClient, auth);
+        RestClient authenticatedClient = RestClientFactory.withAuth(baseClient, auth, baseUrlOverride);
         return RestClientSupport.execute(() -> authenticatedClient.post()
                 .uri(WorldpayWpgProperties.PAYMENT_SERVICE_PATH)
                 .headers(headers -> {

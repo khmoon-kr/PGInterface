@@ -26,6 +26,7 @@ public final class CatalogModels {
             String extraAuthHeaderPlaceholder,
             String defaultSandboxBaseUrl,
             String defaultLiveBaseUrl,
+            boolean separateEnvironmentUrls,
             String officialDocsUrl,
             String summary,
             List<ApiEndpointSpec> apis

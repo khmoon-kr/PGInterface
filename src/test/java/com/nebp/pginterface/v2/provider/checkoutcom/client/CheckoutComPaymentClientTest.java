@@ -484,4 +484,51 @@ class CheckoutComPaymentClientTest {
 
         server.verify();
     }
+
+    /**
+     * 단일 {@link CheckoutComPaymentClient} Bean에서 {@code forEnvironment} 및 {@code forSubdomain}을 통해
+     * 샌드박스/운영 기본 도메인과 가맹점 고유 서브도메인으로 요청마다 정확히 라우팅되는지 검증합니다.
+     */
+    @Test
+    void switchesBetweenSandboxAndLiveAndSubdomainEndpointsUsingForEnvironmentAndForSubdomain() {
+        String paymentJson = """
+                {
+                  "id": "pay_env_01",
+                  "amount": 1500,
+                  "currency": "USD",
+                  "approved": true,
+                  "status": "Authorized"
+                }
+                """;
+
+        server.expect(requestTo("https://api.sandbox.checkout.com/payments/pay_env_01"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body(paymentJson));
+
+        server.expect(requestTo("https://api.checkout.com/payments/pay_env_01"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body(paymentJson));
+
+        server.expect(requestTo("https://store-kr.api.sandbox.checkout.com/payments/pay_env_01"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body(paymentJson));
+
+        server.expect(requestTo("https://store-kr.api.checkout.com/payments/pay_env_01"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body(paymentJson));
+
+        var sandboxEnv = com.nebp.pginterface.v2.core.http.EndpointEnvironment.SANDBOX;
+        var liveEnv = com.nebp.pginterface.v2.core.http.EndpointEnvironment.LIVE;
+
+        assertThat(client.forEnvironment(sandboxEnv).getPayment(STORE_EU_AUTH, "pay_env_01").id())
+                .isEqualTo("pay_env_01");
+        assertThat(client.forEnvironment(liveEnv).getPayment(STORE_EU_AUTH, "pay_env_01").id())
+                .isEqualTo("pay_env_01");
+        assertThat(client.forSubdomain("store-kr", sandboxEnv).getPayment(STORE_EU_AUTH, "pay_env_01").id())
+                .isEqualTo("pay_env_01");
+        assertThat(client.forSubdomain("store-kr", liveEnv).getPayment(STORE_EU_AUTH, "pay_env_01").id())
+                .isEqualTo("pay_env_01");
+
+        server.verify();
+    }
 }

@@ -37,7 +37,7 @@ public class CheckoutComRestClientConfig {
     ) {
         RestClientOptions options = RestClientOptions.of(
                 "CheckoutCom",
-                properties.baseUrl(),
+                properties.activeBaseUrl(),
                 properties.connectTimeout(),
                 properties.readTimeout(),
                 CheckoutComMasking.MASKER
