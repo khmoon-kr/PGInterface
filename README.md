@@ -1,4 +1,4 @@
-# PGInterface — 백엔드 PG API 연동 클라이언트 SDK
+# pg-interface — 백엔드 PG API 연동 클라이언트 SDK
 
 **Java 17** 및 **Spring Boot 3.3.13** 기반의 **순수 1:1 PG API 클라이언트 SDK 라이브러리**(`com.nebp.pginterface.v2`)입니다.  
 PG 도메인에 독립적인 공통 HTTP·인증·보안·예외 코어(`core`) 위에 개별 PG 공급사 모듈(`provider.<pg>`)을 확장하는 구조로 설계되어 있습니다.
