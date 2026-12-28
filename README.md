@@ -117,5 +117,6 @@ try {
 - **내장 Mock PG 시뮬레이터 & 실제 외부 PG 호출 겸용**: 별도 키 없이도 내장 루프백 Mock PG를 통해 JSON / WPG XML / Stripe 브래킷 Form-UrlEncoded 직렬화·응답 DTO·`RestClientLoggingInterceptor` 마스킹 로그·`4xx`/`5xx` 예외 변환을 즉시 검증하거나, Sandbox/Live 인증키로 실제 PG 서버를 호출 가능
 
 ```bash
+# 기본 포트: 18080 (일반 8080 애플리케이션과 포트 충돌 방지, PLAYGROUND_PORT 환경변수로 변경 가능)
 ./gradlew :playground:bootRun
 ```
