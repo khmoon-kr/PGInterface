@@ -74,6 +74,7 @@ public final class PlaygroundModels {
             String javaReturnOrExceptionType,
             String summaryMessage,
             JsonNode responseJson,
+            String rawResponseXml,
             String dtoToString,
             Map<String, Object> exceptionDetails,
             List<String> sdkMaskedLogs,
