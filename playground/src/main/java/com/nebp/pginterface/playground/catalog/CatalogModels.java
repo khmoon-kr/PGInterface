@@ -75,7 +75,11 @@ public final class CatalogModels {
             String id,
             String label,
             String description,
-            String json
+            String json,
+            String xml
     ) {
+        public PayloadPresetSpec(String id, String label, String description, String json) {
+            this(id, label, description, json, null);
+        }
     }
 }

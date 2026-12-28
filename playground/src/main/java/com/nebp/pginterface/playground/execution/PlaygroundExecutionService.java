@@ -258,6 +258,7 @@ public class PlaygroundExecutionService {
             long durationMs = (System.nanoTime() - startNanos) / 1_000_000L;
             List<String> logs = wireLogCapture.finish();
             CapturedWire capturedWire = mockMode ? mockWireRegistry.consume(traceId) : null;
+            String rawResponseXml = WpgPlaygroundXmlCodec.extractMaskedResponseXml(cmd.pgId(), capturedWire, logs);
 
             JsonNode responseNode = objectMapper.valueToTree(sdkResponse);
             return new PlaygroundExecuteResult(
@@ -270,6 +271,7 @@ public class PlaygroundExecutionService {
                     sdkResponse.getClass().getSimpleName(),
                     "SDK 1:1 호출 및 응답 DTO 역직렬화 성공",
                     responseNode,
+                    rawResponseXml,
                     sdkResponse.toString(),
                     null,
                     logs,
@@ -279,6 +281,7 @@ public class PlaygroundExecutionService {
             long durationMs = (System.nanoTime() - startNanos) / 1_000_000L;
             List<String> logs = wireLogCapture.finish();
             CapturedWire capturedWire = mockMode ? mockWireRegistry.consume(traceId) : null;
+            String rawResponseXml = WpgPlaygroundXmlCodec.extractMaskedResponseXml(cmd.pgId(), capturedWire, logs);
             Map<String, Object> details = extractApiExceptionDetails(apiEx);
             return new PlaygroundExecuteResult(
                     "PG_API_ERROR",
@@ -290,6 +293,7 @@ public class PlaygroundExecutionService {
                     apiEx.getClass().getSimpleName(),
                     apiEx.getMessage(),
                     objectMapper.valueToTree(details),
+                    rawResponseXml,
                     apiEx.toString(),
                     details,
                     logs,
@@ -299,6 +303,7 @@ public class PlaygroundExecutionService {
             long durationMs = (System.nanoTime() - startNanos) / 1_000_000L;
             List<String> logs = wireLogCapture.finish();
             CapturedWire capturedWire = mockMode ? mockWireRegistry.consume(traceId) : null;
+            String rawResponseXml = WpgPlaygroundXmlCodec.extractMaskedResponseXml(cmd.pgId(), capturedWire, logs);
             Map<String, Object> details = new LinkedHashMap<>();
             details.put("exceptionType", transportEx.getClass().getSimpleName());
             details.put("operation", transportEx.getOperation());
@@ -315,6 +320,7 @@ public class PlaygroundExecutionService {
                     transportEx.getClass().getSimpleName(),
                     transportEx.getMessage(),
                     objectMapper.valueToTree(details),
+                    rawResponseXml,
                     transportEx.toString(),
                     details,
                     logs,
@@ -324,6 +330,7 @@ public class PlaygroundExecutionService {
             long durationMs = (System.nanoTime() - startNanos) / 1_000_000L;
             List<String> logs = wireLogCapture.finish();
             CapturedWire capturedWire = mockMode ? mockWireRegistry.consume(traceId) : null;
+            String rawResponseXml = WpgPlaygroundXmlCodec.extractMaskedResponseXml(cmd.pgId(), capturedWire, logs);
             Throwable root = unwrapValidationException(ex);
             Map<String, Object> details = new LinkedHashMap<>();
             details.put("exceptionType", root.getClass().getSimpleName());
@@ -339,6 +346,7 @@ public class PlaygroundExecutionService {
                     root.getClass().getSimpleName(),
                     root.getMessage(),
                     objectMapper.valueToTree(details),
+                    rawResponseXml,
                     root.toString(),
                     details,
                     logs,
@@ -826,21 +834,50 @@ public class PlaygroundExecutionService {
                 defaultIfBlank(authInput.password(), "wpg_xml_mock_pwd")
         );
 
+        boolean xmlInput = WpgPlaygroundXmlCodec.looksLikeXml(json);
         return switch (apiId) {
-            case "worldpaywpg.authorize" ->
-                    paymentClient.authorize(auth, parseBody(json, WorldpayWpgPaymentRequest.class), idem);
-            case "worldpaywpg.completeThreeDs" ->
-                    paymentClient.completeThreeDs(auth, parseBody(json, WorldpayWpgThreeDsCompleteRequest.class), extraParam);
-            case "worldpaywpg.capture" ->
-                    modClient.capture(auth, parseBody(json, WorldpayWpgCaptureRequest.class));
-            case "worldpaywpg.cancel" ->
-                    modClient.cancel(auth, parseBody(json, WorldpayWpgCancelRequest.class));
-            case "worldpaywpg.refund" ->
-                    modClient.refund(auth, parseBody(json, WorldpayWpgRefundRequest.class));
-            case "worldpaywpg.cancelOrRefund" ->
-                    modClient.cancelOrRefund(auth, parseBody(json, WorldpayWpgCancelOrRefundRequest.class));
-            case "worldpaywpg.inquireOrder" ->
-                    modClient.inquireOrder(auth, parseBody(json, WorldpayWpgOrderInquiryRequest.class));
+            case "worldpaywpg.authorize" -> {
+                WorldpayWpgPaymentRequest req = xmlInput
+                        ? WpgPlaygroundXmlCodec.parseAuthorizeXml(json)
+                        : parseBody(json, WorldpayWpgPaymentRequest.class);
+                yield paymentClient.authorize(auth, req, idem);
+            }
+            case "worldpaywpg.completeThreeDs" -> {
+                WorldpayWpgThreeDsCompleteRequest req = xmlInput
+                        ? WpgPlaygroundXmlCodec.parseThreeDsCompleteXml(json)
+                        : parseBody(json, WorldpayWpgThreeDsCompleteRequest.class);
+                yield paymentClient.completeThreeDs(auth, req, extraParam);
+            }
+            case "worldpaywpg.capture" -> {
+                WorldpayWpgCaptureRequest req = xmlInput
+                        ? WpgPlaygroundXmlCodec.parseCaptureXml(json)
+                        : parseBody(json, WorldpayWpgCaptureRequest.class);
+                yield modClient.capture(auth, req);
+            }
+            case "worldpaywpg.cancel" -> {
+                WorldpayWpgCancelRequest req = xmlInput
+                        ? WpgPlaygroundXmlCodec.parseCancelXml(json)
+                        : parseBody(json, WorldpayWpgCancelRequest.class);
+                yield modClient.cancel(auth, req);
+            }
+            case "worldpaywpg.refund" -> {
+                WorldpayWpgRefundRequest req = xmlInput
+                        ? WpgPlaygroundXmlCodec.parseRefundXml(json)
+                        : parseBody(json, WorldpayWpgRefundRequest.class);
+                yield modClient.refund(auth, req);
+            }
+            case "worldpaywpg.cancelOrRefund" -> {
+                WorldpayWpgCancelOrRefundRequest req = xmlInput
+                        ? WpgPlaygroundXmlCodec.parseCancelOrRefundXml(json)
+                        : parseBody(json, WorldpayWpgCancelOrRefundRequest.class);
+                yield modClient.cancelOrRefund(auth, req);
+            }
+            case "worldpaywpg.inquireOrder" -> {
+                WorldpayWpgOrderInquiryRequest req = xmlInput
+                        ? WpgPlaygroundXmlCodec.parseOrderInquiryXml(json)
+                        : parseBody(json, WorldpayWpgOrderInquiryRequest.class);
+                yield modClient.inquireOrder(auth, req);
+            }
             default -> throw new IllegalArgumentException("알 수 없는 Worldpay WPG API: " + apiId);
         };
     }

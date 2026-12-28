@@ -115,7 +115,41 @@ class PgPlaygroundIntegrationTest {
                     assertThat(result.sdkMaskedLogs()).isNotEmpty();
                     assertThat(result.capturedMockWire()).isNotNull();
 
-                    // Verify protocol-specific wire encoding & Zero-Leak toString()
+                    // Verify Worldpay WPG native XML editor presets & formatted XML response
+                    if ("worldpaywpg".equals(pg.id())) {
+                        assertThat(preset.xml())
+                                .as("WPG preset %s/%s must provide native XML", api.id(), preset.id())
+                                .isNotBlank()
+                                .startsWith("<?xml");
+                        assertThat(result.rawResponseXml())
+                                .contains("<paymentService")
+                                .contains("<reply>");
+
+                        PlaygroundExecuteCommand xmlCmd = new PlaygroundExecuteCommand(
+                                pg.id(),
+                                api.id(),
+                                "MOCK",
+                                "SUCCESS",
+                                null,
+                                auth,
+                                pathParams,
+                                api.supportsIdempotency() ? "idem-xml-" + api.id() : null,
+                                api.extraParamPlaceholder(),
+                                preset.xml()
+                        );
+                        ResponseEntity<PlaygroundExecuteResult> xmlExecResp =
+                                restTemplate.postForEntity("/api/playground/execute", xmlCmd, PlaygroundExecuteResult.class);
+                        assertThat(xmlExecResp.getStatusCode()).isEqualTo(HttpStatus.OK);
+                        PlaygroundExecuteResult xmlResult = xmlExecResp.getBody();
+                        assertThat(xmlResult).isNotNull();
+                        assertThat(xmlResult.outcomeType())
+                                .as("Native XML execution failed for %s (preset=%s): %s",
+                                        api.id(), preset.id(), xmlResult.summaryMessage())
+                                .isEqualTo("SUCCESS");
+                        assertThat(xmlResult.rawResponseXml())
+                                .contains("<paymentService")
+                                .contains("<reply>");
+                    }
                     if ("worldpaywpg.authorize".equals(api.id()) && "card_3ds_flex".equals(preset.id())) {
                         assertThat(result.capturedMockWire().rawBody())
                                 .contains("<paymentService version=\"1.4\"")

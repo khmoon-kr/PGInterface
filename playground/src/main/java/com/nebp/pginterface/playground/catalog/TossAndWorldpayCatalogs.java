@@ -704,7 +704,7 @@ final class TossAndWorldpayCatalogs {
                         "XML Direct 카드·토큰 승인 요청 (<submit><order>)",
                         "POST",
                         "/jsp/merchant/xml/paymentService.jsp",
-                        "JSON 에디터의 불변 record DTO를 내부 XXE 차단 StAX 코덱이 paymentService v1.4 XML로 변환해 전송합니다.",
+                        "paymentService v1.4 XML 원문 또는 WorldpayWpgPaymentRequest 레코드로 Direct 카드 승인·3DS Flex·토큰 발급을 실행합니다.",
                         "WorldpayWpgPaymentRequest",
                         "WorldpayWpgPaymentResponse",
                         true,
@@ -761,12 +761,43 @@ final class TossAndWorldpayCatalogs {
                                             "challengeWindowSize": "390x400",
                                             "challengePreference": "noPreference"
                                           }
-                                        }"""
+                                        }""",
+                                        """
+                                        <?xml version="1.0" encoding="UTF-8"?>
+                                        <!DOCTYPE paymentService PUBLIC "-//WorldPay//DTD WorldPay PaymentService v1//EN" "http://dtd.worldpay.com/paymentService_v1.dtd">
+                                        <paymentService version="1.4" merchantCode="MERCHANT_KR_01">
+                                          <submit>
+                                            <order orderCode="ORD-WPG-20261227" captureDelay="-1">
+                                              <description>EBP Global Card Order</description>
+                                              <amount currencyCode="KRW" exponent="0" value="15000"/>
+                                              <paymentDetails>
+                                                <VISA-SSL>
+                                                  <cardNumber>4444333322221111</cardNumber>
+                                                  <expiryDate>
+                                                    <date month="12" year="2029"/>
+                                                  </expiryDate>
+                                                  <cardHolderName>HONG GILDONG</cardHolderName>
+                                                  <cvc>123</cvc>
+                                                </VISA-SSL>
+                                                <session shopperIPAddress="203.0.113.10" id="SESS-WPG-20261227"/>
+                                              </paymentDetails>
+                                              <shopper>
+                                                <shopperEmailAddress>member@example.com</shopperEmailAddress>
+                                                <authenticatedShopperID>SHOPPER-101</authenticatedShopperID>
+                                              </shopper>
+                                              <createToken tokenScope="shopper">
+                                                <tokenEventReference>TOK-REF-01</tokenEventReference>
+                                                <tokenReason>Subscription Setup</tokenReason>
+                                              </createToken>
+                                              <additional3DSData dfReferenceId="0_5b3f8d72-mock-ddc-session" challengeWindowSize="390x400" challengePreference="noPreference"/>
+                                            </order>
+                                          </submit>
+                                        </paymentService>"""
                                 ),
                                 new PayloadPresetSpec(
                                         "token_mit",
                                         "저장 토큰 정기 과금 (TOKEN-SSL MIT)",
-                                        "발급된 paymentTokenId와 schemeTransactionIdentifier로 정기결제 승인",
+                                        "발급된 paymentTokenID와 schemeTransactionIdentifier로 정기결제 승인",
                                         """
                                         {
                                           "merchantCode": "MERCHANT_KR_01",
@@ -790,7 +821,29 @@ final class TossAndWorldpayCatalogs {
                                           "shopper": {
                                             "authenticatedShopperId": "SHOPPER-101"
                                           }
-                                        }"""
+                                        }""",
+                                        """
+                                        <?xml version="1.0" encoding="UTF-8"?>
+                                        <!DOCTYPE paymentService PUBLIC "-//WorldPay//DTD WorldPay PaymentService v1//EN" "http://dtd.worldpay.com/paymentService_v1.dtd">
+                                        <paymentService version="1.4" merchantCode="MERCHANT_KR_01">
+                                          <submit>
+                                            <order orderCode="ORD-WPG-MIT-20261227" captureDelay="0">
+                                              <description>EBP Monthly Subscription</description>
+                                              <amount currencyCode="KRW" exponent="0" value="15000"/>
+                                              <paymentDetails>
+                                                <TOKEN-SSL tokenScope="shopper">
+                                                  <paymentTokenID>9958112233445566</paymentTokenID>
+                                                </TOKEN-SSL>
+                                                <storedCredentials usage="USED" merchantInitiatedReason="RECURRING">
+                                                  <schemeTransactionIdentifier>019283746510293</schemeTransactionIdentifier>
+                                                </storedCredentials>
+                                              </paymentDetails>
+                                              <shopper>
+                                                <authenticatedShopperID>SHOPPER-101</authenticatedShopperID>
+                                              </shopper>
+                                            </order>
+                                          </submit>
+                                        </paymentService>"""
                                 )
                         )
                 ),
@@ -802,7 +855,7 @@ final class TossAndWorldpayCatalogs {
                         "3DS Challenge 완료 2차 요청 (<info3DSecure>)",
                         "POST",
                         "/jsp/merchant/xml/paymentService.jsp",
-                        "1차 응답의 Set-Cookie(machine=...) 스티키 세션 쿠키와 함께 3DS 챌린지 완료 결과를 제출합니다.",
+                        "1차 응답의 Set-Cookie(machine=...) 스티키 세션 쿠키와 함께 3DS 챌린지 완료(<completedAuthentication/>) XML을 제출합니다.",
                         "WorldpayWpgThreeDsCompleteRequest",
                         "WorldpayWpgPaymentResponse",
                         true,
@@ -816,14 +869,27 @@ final class TossAndWorldpayCatalogs {
                         List.of(new DocLinkSpec("WPG 3DS Flex Second Request", "https://docs.worldpay.com/apis/wpg/directintegration/3ds2")),
                         List.of(new PayloadPresetSpec(
                                 "default",
-                                "3DS Flex 2차 확정 요청",
-                                "3DS Flex 챌린지 완료(paResponse 생략 가능) 또는 3DS1 PaRes 제출",
+                                "3DS Flex 2차 확정 XML",
+                                "3DS Flex 챌린지 완료(<completedAuthentication/>) 또는 3DS1 <paResponse> 제출",
                                 """
                                 {
                                   "merchantCode": "MERCHANT_KR_01",
                                   "orderCode": "ORD-WPG-20261227",
                                   "sessionId": "SESS-WPG-20261227"
-                                }"""
+                                }""",
+                                """
+                                <?xml version="1.0" encoding="UTF-8"?>
+                                <!DOCTYPE paymentService PUBLIC "-//WorldPay//DTD WorldPay PaymentService v1//EN" "http://dtd.worldpay.com/paymentService_v1.dtd">
+                                <paymentService version="1.4" merchantCode="MERCHANT_KR_01">
+                                  <submit>
+                                    <order orderCode="ORD-WPG-20261227">
+                                      <info3DSecure>
+                                        <completedAuthentication/>
+                                      </info3DSecure>
+                                      <session id="SESS-WPG-20261227"/>
+                                    </order>
+                                  </submit>
+                                </paymentService>"""
                         ))
                 ),
                 new ApiEndpointSpec(
@@ -860,7 +926,19 @@ final class TossAndWorldpayCatalogs {
                                     "value": 15000
                                   },
                                   "reference": "CAP-WPG-01"
-                                }"""
+                                }""",
+                                """
+                                <?xml version="1.0" encoding="UTF-8"?>
+                                <!DOCTYPE paymentService PUBLIC "-//WorldPay//DTD WorldPay PaymentService v1//EN" "http://dtd.worldpay.com/paymentService_v1.dtd">
+                                <paymentService version="1.4" merchantCode="MERCHANT_KR_01">
+                                  <modify>
+                                    <orderModification orderCode="ORD-WPG-20261227">
+                                      <capture reference="CAP-WPG-01">
+                                        <amount currencyCode="KRW" exponent="0" value="15000"/>
+                                      </capture>
+                                    </orderModification>
+                                  </modify>
+                                </paymentService>"""
                         ))
                 ),
                 new ApiEndpointSpec(
@@ -871,7 +949,7 @@ final class TossAndWorldpayCatalogs {
                         "미매입 승인 취소 (<modify><cancel>)",
                         "POST",
                         "/jsp/merchant/xml/paymentService.jsp",
-                        "아직 매입되지 않은 AUTHORISED 주문을 취소(<cancel>)합니다.",
+                        "아직 매입되지 않은 AUTHORISED 주문을 취소(<cancel/>)합니다.",
                         "WorldpayWpgCancelRequest",
                         "WorldpayWpgModificationResponse",
                         true,
@@ -885,13 +963,23 @@ final class TossAndWorldpayCatalogs {
                         List.of(new DocLinkSpec("WPG Order Modification Requests", "https://docs.worldpay.com/apis/wpg/manage/modificationrequests")),
                         List.of(new PayloadPresetSpec(
                                 "default",
-                                "전액 승인 취소",
-                                "partialAmount 생략 시 전액 승인 취소",
+                                "전액 승인 취소 XML",
+                                "<cancel/> 빈 요소로 전액 승인 취소",
                                 """
                                 {
                                   "merchantCode": "MERCHANT_KR_01",
                                   "orderCode": "ORD-WPG-20261227"
-                                }"""
+                                }""",
+                                """
+                                <?xml version="1.0" encoding="UTF-8"?>
+                                <!DOCTYPE paymentService PUBLIC "-//WorldPay//DTD WorldPay PaymentService v1//EN" "http://dtd.worldpay.com/paymentService_v1.dtd">
+                                <paymentService version="1.4" merchantCode="MERCHANT_KR_01">
+                                  <modify>
+                                    <orderModification orderCode="ORD-WPG-20261227">
+                                      <cancel/>
+                                    </orderModification>
+                                  </modify>
+                                </paymentService>"""
                         ))
                 ),
                 new ApiEndpointSpec(
@@ -902,7 +990,7 @@ final class TossAndWorldpayCatalogs {
                         "매입 주문 환불 (<modify><refund>)",
                         "POST",
                         "/jsp/merchant/xml/paymentService.jsp",
-                        "CAPTURED 상태 주문에 대해 부분 또는 전액 환불(<refund>)을 요청합니다.",
+                        "CAPTURED 상태 주문에 대해 부분 또는 전액 환불(<refund>) XML을 요청합니다.",
                         "WorldpayWpgRefundRequest",
                         "WorldpayWpgModificationResponse",
                         true,
@@ -916,7 +1004,7 @@ final class TossAndWorldpayCatalogs {
                         List.of(new DocLinkSpec("WPG Order Modification Requests", "https://docs.worldpay.com/apis/wpg/manage/modificationrequests")),
                         List.of(new PayloadPresetSpec(
                                 "default",
-                                "부분 환불 요청",
+                                "부분 환불 XML 요청",
                                 "KRW 5,000 환불 요청",
                                 """
                                 {
@@ -928,7 +1016,19 @@ final class TossAndWorldpayCatalogs {
                                     "value": 5000
                                   },
                                   "reference": "RF-WPG-01"
-                                }"""
+                                }""",
+                                """
+                                <?xml version="1.0" encoding="UTF-8"?>
+                                <!DOCTYPE paymentService PUBLIC "-//WorldPay//DTD WorldPay PaymentService v1//EN" "http://dtd.worldpay.com/paymentService_v1.dtd">
+                                <paymentService version="1.4" merchantCode="MERCHANT_KR_01">
+                                  <modify>
+                                    <orderModification orderCode="ORD-WPG-20261227">
+                                      <refund reference="RF-WPG-01">
+                                        <amount currencyCode="KRW" exponent="0" value="5000"/>
+                                      </refund>
+                                    </orderModification>
+                                  </modify>
+                                </paymentService>"""
                         ))
                 ),
                 new ApiEndpointSpec(
@@ -939,7 +1039,7 @@ final class TossAndWorldpayCatalogs {
                         "자동 취소·환불 분기 (<modify><cancelOrRefund>)",
                         "POST",
                         "/jsp/merchant/xml/paymentService.jsp",
-                        "매입 여부에 따라 WPG가 자동으로 승인 취소 또는 전액 환불을 수행하도록 요청합니다.",
+                        "매입 여부에 따라 WPG가 자동으로 승인 취소 또는 전액 환불(<cancelOrRefund/>)을 수행하도록 요청합니다.",
                         "WorldpayWpgCancelOrRefundRequest",
                         "WorldpayWpgModificationResponse",
                         true,
@@ -953,13 +1053,23 @@ final class TossAndWorldpayCatalogs {
                         List.of(new DocLinkSpec("WPG Order Modification Requests", "https://docs.worldpay.com/apis/wpg/manage/modificationrequests")),
                         List.of(new PayloadPresetSpec(
                                 "default",
-                                "cancelOrRefund 요청",
+                                "cancelOrRefund XML 요청",
                                 "주문 매입 전/후 상태 자동 분기 취소·환불",
                                 """
                                 {
                                   "merchantCode": "MERCHANT_KR_01",
                                   "orderCode": "ORD-WPG-20261227"
-                                }"""
+                                }""",
+                                """
+                                <?xml version="1.0" encoding="UTF-8"?>
+                                <!DOCTYPE paymentService PUBLIC "-//WorldPay//DTD WorldPay PaymentService v1//EN" "http://dtd.worldpay.com/paymentService_v1.dtd">
+                                <paymentService version="1.4" merchantCode="MERCHANT_KR_01">
+                                  <modify>
+                                    <orderModification orderCode="ORD-WPG-20261227">
+                                      <cancelOrRefund/>
+                                    </orderModification>
+                                  </modify>
+                                </paymentService>"""
                         ))
                 ),
                 new ApiEndpointSpec(
@@ -970,7 +1080,7 @@ final class TossAndWorldpayCatalogs {
                         "주문 상태 단건 조회 (<inquiry><orderInquiry>)",
                         "POST",
                         "/jsp/merchant/xml/paymentService.jsp",
-                        "주문 코드로 WPG 원장의 최신 lastEvent(AUTHORISED, CAPTURED, REFUSED 등)를 조회합니다.",
+                        "주문 코드로 WPG 원장의 최신 <orderStatus> XML(AUTHORISED, CAPTURED, REFUSED 등)을 조회합니다.",
                         "WorldpayWpgOrderInquiryRequest",
                         "WorldpayWpgPaymentResponse",
                         true,
@@ -984,13 +1094,21 @@ final class TossAndWorldpayCatalogs {
                         List.of(new DocLinkSpec("WPG Order Inquiry Requests", "https://docs.worldpay.com/apis/wpg/manage/inquiryrequests")),
                         List.of(new PayloadPresetSpec(
                                 "default",
-                                "주문 상태 조회",
-                                "merchantCode와 orderCode로 주문 조회",
+                                "주문 상태 조회 XML",
+                                "<inquiry><orderInquiry orderCode=\"...\"/></inquiry> 조회",
                                 """
                                 {
                                   "merchantCode": "MERCHANT_KR_01",
                                   "orderCode": "ORD-WPG-20261227"
-                                }"""
+                                }""",
+                                """
+                                <?xml version="1.0" encoding="UTF-8"?>
+                                <!DOCTYPE paymentService PUBLIC "-//WorldPay//DTD WorldPay PaymentService v1//EN" "http://dtd.worldpay.com/paymentService_v1.dtd">
+                                <paymentService version="1.4" merchantCode="MERCHANT_KR_01">
+                                  <inquiry>
+                                    <orderInquiry orderCode="ORD-WPG-20261227"/>
+                                  </inquiry>
+                                </paymentService>"""
                         ))
                 )
         );
@@ -1012,7 +1130,7 @@ final class TossAndWorldpayCatalogs {
                 "https://secure.worldpay.com",
                 true,
                 "https://docs.worldpay.com/apis/wpg",
-                "외부에서는 JSON/record DTO로 다루고 내부에서 XXE 차단 StAX/DOM 코덱이 paymentService v1.4 XML로 직렬화·역직렬화합니다.",
+                "paymentService v1.4 XML 원문 편집·응답 XML 확인과 Java 불변 record DTO 매핑을 모두 지원하며 XXE 차단 StAX/DOM 코덱으로 통신합니다.",
                 apis
         );
     }

@@ -30,7 +30,18 @@ public class MockWireRegistry {
             String queryString,
             String contentType,
             Map<String, List<String>> headers,
-            String rawBody
+            String rawBody,
+            String rawResponseBody
     ) {
+        public CapturedWire(
+                String method,
+                String path,
+                String queryString,
+                String contentType,
+                Map<String, List<String>> headers,
+                String rawBody
+        ) {
+            this(method, path, queryString, contentType, headers, rawBody, null);
+        }
     }
 }

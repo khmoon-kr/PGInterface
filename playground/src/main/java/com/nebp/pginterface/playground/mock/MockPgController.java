@@ -64,18 +64,22 @@ public class MockPgController {
         String rawBody = new String(bodyBytes, StandardCharsets.UTF_8);
         SensitiveDataMasker masker = resolveMasker(pgId);
 
+        String mockOrigin = servletRequest.getScheme() + "://" + servletRequest.getServerName()
+                + ":" + servletRequest.getServerPort() + prefix;
+        ResponseEntity<String> mockResponse =
+                MockPgResponses.respond(pgId, servletRequest.getMethod(), subPath, rawBody, outcome, mockOrigin);
+
         wireRegistry.record(traceId, new CapturedWire(
                 servletRequest.getMethod(),
                 masker.maskFreeText(subPath),
                 servletRequest.getQueryString(),
                 servletRequest.getContentType(),
                 masker.maskHeaders(headers),
-                masker.maskBody(rawBody)
+                masker.maskBody(rawBody),
+                mockResponse.getBody() != null ? masker.maskBody(mockResponse.getBody()) : null
         ));
 
-        String mockOrigin = servletRequest.getScheme() + "://" + servletRequest.getServerName()
-                + ":" + servletRequest.getServerPort() + prefix;
-        return MockPgResponses.respond(pgId, servletRequest.getMethod(), subPath, rawBody, outcome, mockOrigin);
+        return mockResponse;
     }
 
     private static SensitiveDataMasker resolveMasker(String pgId) {
