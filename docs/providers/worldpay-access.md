@@ -20,14 +20,24 @@
 
 ### 1.2 `application.yml` 프로퍼티 (`nebp.pg.v2.worldpayaccess`)
 
-가맹점·엔티티별 HTTP Basic 자격 증명(`username` / `password`)은 설정 파일에 고정하지 않고 요청마다 `BasicAuth.of(username, password)`로 전달합니다. 설정이 전혀 없더라도 기본값으로 즉시 기동됩니다.
+가맹점·엔티티별 HTTP Basic 자격 증명(`username` / `password`)은 설정 파일에 고정하지 않고 요청마다 `BasicAuth.of(username, password)`로 전달합니다. 운영(`access.worldpay.com`)과 샌드박스(`try.access.worldpay.com`) URL이 모두 기본 내장되어 있으며, `environment` 프로퍼티로 전역 기본 환경을 지정하거나 런타임에 `client.forEnvironment(EndpointEnvironment.SANDBOX | LIVE)`로 스토어별 요청 단위로 전환할 수 있습니다.
 
 | 프로퍼티 키 | 기본값 | 설명 |
 |---|---|---|
-| `nebp.pg.v2.worldpayaccess.base-url` | `https://access.worldpay.com` | 월드페이 엑세스 기본 URL (샌드박스 Try 환경: `https://try.access.worldpay.com`) |
+| `nebp.pg.v2.worldpayaccess.base-url` | `https://access.worldpay.com` | 월드페이 엑세스 운영(Live) 기본 URL |
+| `nebp.pg.v2.worldpayaccess.sandbox-base-url` | `https://try.access.worldpay.com` | 월드페이 엑세스 샌드박스(Try) 기본 URL |
+| `nebp.pg.v2.worldpayaccess.environment` | `LIVE` | 기본 활성 엔드포인트 환경 (`LIVE` 또는 `SANDBOX`) |
 | `nebp.pg.v2.worldpayaccess.api-version` | `2024-06-01` | 모든 요청에 전송할 `WP-Api-Version` 헤더 값 |
 | `nebp.pg.v2.worldpayaccess.connect-timeout` | `5s` | TCP 연결 타임아웃 (양수 필수) |
 | `nebp.pg.v2.worldpayaccess.read-timeout` | `30s` | HTTP 응답 읽기 타임아웃 (양수 필수) |
+
+```java
+// 스토어 설정(운영/샌드박스)에 따라 하부 커넥션 풀을 공유하는 클라이언트 뷰 선택
+EndpointEnvironment env = EndpointEnvironment.ofSandbox(store.isSandbox());
+WorldpayAccessPaymentResponse res = worldpayAccessPaymentClient
+        .forEnvironment(env)
+        .createPayment(storeAuth, paymentRequest);
+```
 
 ---
 

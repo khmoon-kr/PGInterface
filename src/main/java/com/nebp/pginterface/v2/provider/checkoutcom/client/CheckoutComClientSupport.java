@@ -7,6 +7,7 @@ import com.nebp.pginterface.v2.core.http.RestClientOptions;
 import com.nebp.pginterface.v2.core.http.RestClientSupport;
 import com.nebp.pginterface.v2.core.support.ActionUriValidator;
 import com.nebp.pginterface.v2.provider.checkoutcom.CheckoutComMasking;
+import com.nebp.pginterface.v2.provider.checkoutcom.config.CheckoutComProperties;
 import com.nebp.pginterface.v2.provider.checkoutcom.exception.CheckoutComApiException;
 import com.nebp.pginterface.v2.provider.checkoutcom.exception.CheckoutComTransportException;
 import com.nebp.pginterface.v2.provider.checkoutcom.response.CheckoutComErrorResponse;
@@ -24,7 +25,7 @@ import org.springframework.web.client.RestClient;
 
 /**
  * 체크아웃닷컴(Checkout.com) 세션·결제 클라이언트가 공통으로 사용하는 동적 {@link BearerAuth} 및
- * 테넌트 서브도메인 Base URL 검증, {@code Cko-Idempotency-Key} 헤더 설정, 전송 예외 래핑 및
+ * 운영/샌드박스·테넌트 서브도메인 Base URL 검증, {@code Cko-Idempotency-Key} 헤더 설정, 전송 예외 래핑 및
  * 오류 응답 파싱 헬퍼 클래스입니다.
  */
 final class CheckoutComClientSupport {
@@ -48,23 +49,36 @@ final class CheckoutComClientSupport {
     }
 
     /**
-     * 스토어별 동적 Base URL 오버라이드가 설정된 기본 URL과 동일 Origin이거나
+     * 스토어별 동적 Base URL 오버라이드가 프로퍼티에 설정된 운영/샌드박스 URL과 동일 Origin이거나
      * 체크아웃닷컴 공식 HTTPS 도메인({@code https://*.api.checkout.com},
      * {@code https://*.api.sandbox.checkout.com})에 속하고 루트 경로만 포함하는지 검증합니다.
      *
      * @param baseUrlOverride 검증할 스토어별 Base URL
-     * @param configuredBaseUrl 프로퍼티에 설정된 기본 Base URL
+     * @param properties 체크아웃닷컴 프로퍼티
      * @return 후행 슬래시가 제거된 안전한 Base URL 문자열
      * @throws IllegalArgumentException 허용되지 않은 도메인·포트이거나 하위 경로가 포함된 경우
      */
-    static String validateBaseUrlOverride(String baseUrlOverride, String configuredBaseUrl) {
+    static String validateBaseUrlOverride(String baseUrlOverride, CheckoutComProperties properties) {
         String normalized = RestClientOptions.validateBaseUrl(baseUrlOverride);
-        URI allowed = ActionUriValidator.requireAllowedUri(
-                normalized,
-                configuredBaseUrl,
-                ALLOWED_HTTPS_DOMAINS,
-                "baseUrlOverride"
-        );
+        URI allowed;
+        try {
+            allowed = ActionUriValidator.requireAllowedUri(
+                    normalized, properties.activeBaseUrl(), ALLOWED_HTTPS_DOMAINS, "baseUrlOverride");
+        } catch (IllegalArgumentException primaryEx) {
+            allowed = null;
+            for (String altBase : List.of(properties.baseUrl(), properties.sandboxBaseUrl())) {
+                try {
+                    allowed = ActionUriValidator.requireAllowedUri(
+                            normalized, altBase, ALLOWED_HTTPS_DOMAINS, "baseUrlOverride");
+                    break;
+                } catch (IllegalArgumentException ignored) {
+                    // try next configured origin
+                }
+            }
+            if (allowed == null) {
+                throw primaryEx;
+            }
+        }
         String rawPath = allowed.getRawPath();
         if (StringUtils.hasText(rawPath) && !"/".equals(rawPath)) {
             throw new IllegalArgumentException("baseUrlOverride must not contain a path prefix");
@@ -127,7 +141,6 @@ final class CheckoutComClientSupport {
      * @param request 실패한 HTTP 요청
      * @param response 체크아웃닷컴 오류 응답
      * @throws IOException 응답 스트림 읽기 중 I/O 오류가 발생한 경우
-     * @throws CheckoutComApiException 변환된 체크아웃닷컴 API 예외
      */
     static void handleErrorResponse(
             ObjectMapper objectMapper,
@@ -139,12 +152,7 @@ final class CheckoutComClientSupport {
         byte[] bodyBytes = RestClientSupport.readBodyBytes(response);
         if (bodyBytes.length == 0) {
             throw new CheckoutComApiException(
-                    status,
-                    "HTTP_" + status.value(),
-                    response.getStatusText(),
-                    headerRequestId,
-                    List.of()
-            );
+                    status, "HTTP_" + status.value(), response.getStatusText(), headerRequestId, List.of());
         }
         throw parseErrorException(objectMapper, response, status, bodyBytes, headerRequestId);
     }

@@ -20,13 +20,22 @@
 
 ### 1.2 `application.yml` 프로퍼티 (`nebp.pg.v2.worldpaywpg`)
 
-가맹점별 XML Basic 인증 자격 증명(`xmlUsername` / `xmlPassword`)은 설정 파일에 두지 않고 요청마다 `BasicAuth.of(xmlUsername, xmlPassword)`로 전달합니다. 설정이 없더라도 기본값으로 즉시 기동됩니다.
+가맹점별 XML Basic 인증 자격 증명(`xmlUsername` / `xmlPassword`)은 설정 파일에 두지 않고 요청마다 `BasicAuth.of(xmlUsername, xmlPassword)`로 전달합니다. 운영(`secure.worldpay.com`)과 샌드박스(`secure-test.worldpay.com`) URL을 모두 프로퍼티에 보유하며, `environment` 설정 또는 `client.forEnvironment(EndpointEnvironment.SANDBOX | LIVE)`로 요청마다 동적 전환할 수 있습니다.
 
 | 프로퍼티 키 | 기본값 | 설명 |
 |---|---|---|
-| `nebp.pg.v2.worldpaywpg.base-url` | `https://secure.worldpay.com` | 월드페이 WPG 기본 URL (테스트 환경: `https://secure-test.worldpay.com`) |
+| `nebp.pg.v2.worldpaywpg.base-url` | `https://secure.worldpay.com` | 월드페이 WPG 운영(Live) 기본 URL |
+| `nebp.pg.v2.worldpaywpg.sandbox-base-url` | `https://secure-test.worldpay.com` | 월드페이 WPG 테스트(Secure-Test) 기본 URL |
+| `nebp.pg.v2.worldpaywpg.environment` | `LIVE` | 기본 활성 엔드포인트 환경 (`LIVE` 또는 `SANDBOX`) |
 | `nebp.pg.v2.worldpaywpg.connect-timeout` | `5s` | TCP 연결 타임아웃 (양수 필수) |
 | `nebp.pg.v2.worldpaywpg.read-timeout` | `30s` | HTTP 응답 읽기 타임아웃 (양수 필수) |
+
+```java
+EndpointEnvironment env = EndpointEnvironment.ofSandbox(store.isSandbox());
+WorldpayWpgPaymentResponse res = worldpayWpgPaymentClient
+        .forEnvironment(env)
+        .authorize(storeAuth, wpgRequest, orderCode);
+```
 
 ---
 

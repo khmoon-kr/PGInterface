@@ -57,7 +57,7 @@ public class PaymentApplication {
 > `core` 패키지의 `RestClientFactory`, `RestClientSupport`, `BasicAuth`, `BearerAuth`, `HeaderAuth`, `PathSegmentValidator`, `ActionUriValidator`, `SensitiveDataMasker`는 순수 정적 유틸/모델 클래스이므로 별도 Spring Bean으로 등록되지 않습니다.
 
 ### 2.2 공통 `application.yml` 설정 (`nebp.pg.v2.<pg>`)
-멀티 스토어 환경에서는 가맹점마다 API 인증 키가 다르므로 **`secretKey`나 액세스 토큰을 `application.yml`에 고정하지 않습니다.** 설정 파일에는 PG별 공통 엔드포인트 URL과 네트워크 타임아웃만 정의합니다.
+멀티 스토어 환경에서는 가맹점마다 API 인증 키가 다르므로 **`secretKey`나 액세스 토큰을 `application.yml`에 고정하지 않습니다.** 설정 파일에는 PG별 공통 엔드포인트 URL, 기본 활성 환경(`LIVE` / `SANDBOX`)과 네트워크 타임아웃만 정의합니다.
 
 ```yaml
 nebp:
@@ -67,12 +67,59 @@ nebp:
         base-url: https://api.tosspayments.com
         connect-timeout: 5s
         read-timeout: 60s
+      worldpayaccess:
+        base-url: https://access.worldpay.com
+        sandbox-base-url: https://try.access.worldpay.com
+        environment: LIVE # 또는 SANDBOX
+        connect-timeout: 5s
+        read-timeout: 30s
+      worldpaywpg:
+        base-url: https://secure.worldpay.com
+        sandbox-base-url: https://secure-test.worldpay.com
+        environment: LIVE # 또는 SANDBOX
+      checkoutcom:
+        base-url: https://api.checkout.com
+        sandbox-base-url: https://api.sandbox.checkout.com
+        environment: LIVE # 또는 SANDBOX
 ```
 
 - 모든 프로퍼티 클래스(`*Properties`)는 `@DefaultValue` 기본값을 제공하므로 `application.yml` 항목을 생략해도 기본 설정으로 정상 기동됩니다.
-- `base-url`은 반드시 `http` 또는 `https` 스킴과 유효한 호스트를 모두 포함해야 하며(`RestClientOptions.validateBaseUrl`), `connect-timeout`과 `read-timeout`은 모두 `0`보다 큰 양수(`> 0`)여야 합니다.
+- `base-url` 및 `sandbox-base-url`은 반드시 `http` 또는 `https` 스킴과 유효한 호스트를 모두 포함해야 하며(`RestClientOptions.validateBaseUrl`), `connect-timeout`과 `read-timeout`은 모두 `0`보다 큰 양수(`> 0`)여야 합니다.
 
-### 2.3 PG별 `RestClient` 격리 원칙
+### 2.3 운영(Live) / 샌드박스(Sandbox) 엔드포인트 URL 분리 및 동적 전환 (`EndpointEnvironment`)
+PG사마다 운영과 테스트(샌드박스) 환경을 구분하는 방식이 두 가지로 나뉩니다.
+
+| PG 프로바이더 | 운영(Live) URL | 샌드박스(Sandbox) URL | 환경 구분 방식 |
+|---|---|---|---|
+| **Worldpay Access** | `https://access.worldpay.com` | `https://try.access.worldpay.com` | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)`) |
+| **Worldpay WPG** | `https://secure.worldpay.com` | `https://secure-test.worldpay.com` | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)`) |
+| **Checkout.com** | `https://api.checkout.com` (`{prefix}.api.checkout.com`) | `https://api.sandbox.checkout.com` (`{prefix}.api.sandbox.checkout.com`) | **URL 분리** (`environment` 프로퍼티 또는 `.forEnvironment(...)` / `.forSubdomain(...)`) |
+| **TossPayments** | `https://api.tosspayments.com` | `https://api.tosspayments.com` | 단일 URL (`test_` / `live_` 시크릿 키로 구분) |
+| **Omise** | `https://api.omise.co` | `https://api.omise.co` | 단일 URL (`skey_test_` / `skey_live_` 키로 구분) |
+| **Stripe** | `https://api.stripe.com` | `https://api.stripe.com` | 단일 URL (`sk_test_` / `sk_live_` 키로 구분) |
+
+동일한 애플리케이션 인스턴스에서 스토어별로 운영 스토어와 샌드박스 테스트 스토어가 혼재하는 경우, 하부 커넥션 풀과 로깅 인터셉터를 그대로 공유하는 불변 뷰 메서드 `forEnvironment(EndpointEnvironment)`로 요청마다 대상 URL을 안전하게 전환합니다([`EndpointEnvironment`](../src/main/java/com/nebp/pginterface/v2/core/http/EndpointEnvironment.java)).
+
+```java
+EndpointEnvironment env = EndpointEnvironment.ofSandbox(store.isSandbox());
+
+// 1) Worldpay Access: SANDBOX → https://try.access.worldpay.com / LIVE → https://access.worldpay.com
+WorldpayAccessPaymentResponse wpRes = worldpayAccessPaymentClient
+        .forEnvironment(env)
+        .createPayment(storeAuth, wpRequest);
+
+// 2) Worldpay WPG: SANDBOX → https://secure-test.worldpay.com / LIVE → https://secure.worldpay.com
+WorldpayWpgPaymentResponse wpgRes = worldpayWpgPaymentClient
+        .forEnvironment(env)
+        .authorize(wpgAuth, wpgRequest, orderId);
+
+// 3) Checkout.com: 기본 도메인 또는 가맹점 고유 서브도메인 + 환경 동시 지정
+CheckoutComPaymentResponse ckoRes = checkoutComPaymentClient
+        .forSubdomain(store.subdomainPrefix(), env)
+        .requestPayment(ckoAuth, ckoRequest, idempotencyKey);
+```
+
+### 2.4 PG별 `RestClient` 격리 원칙
 - `PGInterface`는 전역 `RestClientCustomizer` Bean을 등록하지 않으므로 호스트 앱의 다른 `RestClient` / `WebClient` 설정에 영향을 주지 않습니다.
 - 각 프로바이더는 기본 Spring Bean 이름(`<pg>RestClient`, `<pg>*Client`, 예: `tossPaymentsRestClient`, `tossPaymentsPaymentClient`, `tossPaymentsBillingClient`)을 사용하며, 여러 PG가 동시에 등록되더라도 `@Qualifier("<pg>RestClient")`로 정확히 구분 주입됩니다.
 - 프로바이더 패키지(`v2.provider.<pgA>`) 간 상호 참조도 `PgArchitectureTest`로 차단되어 완전한 격리가 보장됩니다.

@@ -21,11 +21,13 @@
 
 ### 1.2 `application.yml` 프로퍼티 (`nebp.pg.v2.checkoutcom`)
 
-가맹점별 시크릿 키(`sk_...`)·OAuth 액세스 토큰 및 테넌트 고유 서브도메인(`https://{prefix}.api.checkout.com`)은 설정 파일에 고정하지 않고 호출 시점에 `BearerAuth.of(secretOrAccessToken)` 및 `withBaseUrl(...)`로 동적 전달합니다. 설정이 전혀 없더라도 기본값으로 즉시 기동됩니다.
+가맹점별 시크릿 키(`sk_...`)·OAuth 액세스 토큰 및 테넌트 고유 서브도메인(`https://{prefix}.api.checkout.com`)은 설정 파일에 고정하지 않고 호출 시점에 `BearerAuth.of(secretOrAccessToken)` 및 `forEnvironment(...)` / `forSubdomain(prefix, env)` / `withBaseUrl(...)`로 동적 전달합니다. 설정이 전혀 없더라도 기본값으로 즉시 기동됩니다.
 
 | 프로퍼티 키 | 기본값 | 설명 |
 |---|---|---|
-| `nebp.pg.v2.checkoutcom.base-url` | `https://api.checkout.com` | 체크아웃닷컴 기본 URL (샌드박스 기본값 상수: `https://api.sandbox.checkout.com`) |
+| `nebp.pg.v2.checkoutcom.base-url` | `https://api.checkout.com` | 체크아웃닷컴 운영(Live) 기본 URL |
+| `nebp.pg.v2.checkoutcom.sandbox-base-url` | `https://api.sandbox.checkout.com` | 체크아웃닷컴 샌드박스(Sandbox) 기본 URL |
+| `nebp.pg.v2.checkoutcom.environment` | `LIVE` | 기본 활성 엔드포인트 환경 (`LIVE` 또는 `SANDBOX`) |
 | `nebp.pg.v2.checkoutcom.connect-timeout` | `5s` | TCP 연결 타임아웃 (양수 필수) |
 | `nebp.pg.v2.checkoutcom.read-timeout` | `30s` | HTTP 응답 읽기 타임아웃 (양수 필수) |
 
@@ -54,16 +56,19 @@
 
 ---
 
-## 3. 가맹점별 테넌트 서브도메인(`{prefix}`) 및 주요 호출 예제
+## 3. 운영/샌드박스 환경 및 가맹점별 테넌트 서브도메인(`{prefix}`) 전환 예제
 
-체크아웃닷컴 계정은 계정·환경별 고유 서브도메인(`https://{prefix}.api.checkout.com` 또는 `https://{prefix}.api.sandbox.checkout.com`)을 부여받습니다.  
-멀티 스토어 환경에서는 싱글턴 클라이언트의 하부 커넥션 풀을 공유하면서 `withBaseUrl(...)`과 `CheckoutComProperties.liveBaseUrl(prefix)` / `sandboxBaseUrl(prefix)`를 조합해 스토어별 엔드포인트를 안전하게 지정합니다(공식 `*.api.checkout.com` / `*.api.sandbox.checkout.com` HTTPS 도메인 외 SSRF 시도 자동 차단).
+체크아웃닷컴은 운영(`https://api.checkout.com`)과 샌드박스(`https://api.sandbox.checkout.com`) 기본 URL이 분리되어 있으며, 계정에 따라 고유 서브도메인(`https://{prefix}.api.checkout.com` 또는 `https://{prefix}.api.sandbox.checkout.com`)을 부여받습니다.  
+멀티 스토어 환경에서는 싱글턴 클라이언트의 하부 커넥션 풀을 공유하면서 `forEnvironment(env)`, `forSubdomain(prefix, env)` 또는 `withBaseUrl(...)`로 스토어별 엔드포인트를 안전하게 전환합니다(공식 `*.api.checkout.com` / `*.api.sandbox.checkout.com` HTTPS 도메인 외 SSRF 시도 자동 차단).
 
 ### 3.1 Flow 결제 세션 생성 및 완료 후 결제 상태 조회 예제
 
 ```java
 BearerAuth storeAuth = BearerAuth.of(storeSecretKey);
-String storeBaseUrl = CheckoutComProperties.liveBaseUrl(storeSubdomainPrefix); // https://{prefix}.api.checkout.com
+EndpointEnvironment env = EndpointEnvironment.ofSandbox(store.isSandbox());
+CheckoutComSessionClient tenantSessionClient = StringUtils.hasText(storeSubdomainPrefix)
+        ? checkoutComSessionClient.forSubdomain(storeSubdomainPrefix, env)
+        : checkoutComSessionClient.forEnvironment(env);
 
 // 1) 프런트엔드 Flow 컴포넌트 마운트용 결제 세션 생성
 CheckoutComSessionCreateRequest sessionReq = new CheckoutComSessionCreateRequest(
@@ -84,23 +89,24 @@ CheckoutComSessionCreateRequest sessionReq = new CheckoutComSessionCreateRequest
         null, null, null, null, "en-GB", null, null
 );
 
-CheckoutComSessionResponse session = checkoutComSessionClient
-        .withBaseUrl(storeBaseUrl)
+CheckoutComSessionResponse session = tenantSessionClient
         .createSession(storeAuth, sessionReq, "idem-session-ord-01");
 // session.id(), session.paymentSessionSecret(), session.paymentSessionToken()을 프런트엔드 Flow SDK로 전달
 
 // 2) Flow 결제 완료 콜백(cko-payment-id) 또는 웹훅 수신 후 단건 조회
-CheckoutComPaymentResponse payment = checkoutComPaymentClient
-        .withBaseUrl(storeBaseUrl)
-        .getPayment(storeAuth, ckoPaymentId);
+CheckoutComPaymentClient tenantPaymentClient = StringUtils.hasText(storeSubdomainPrefix)
+        ? checkoutComPaymentClient.forSubdomain(storeSubdomainPrefix, env)
+        : checkoutComPaymentClient.forEnvironment(env);
+CheckoutComPaymentResponse payment = tenantPaymentClient.getPayment(storeAuth, ckoPaymentId);
 // 상위 앱에서 payment.approved(), payment.status(), payment.amount(), payment.source().id() 검증 및 영속화
 ```
 
 ### 3.2 저장된 Instrument ID(`src_...`) 기반 MIT 정기 과금 및 수동 매입·환불 예제
 
 ```java
+EndpointEnvironment env = EndpointEnvironment.ofSandbox(store.isSandbox());
 CheckoutComPaymentClient tenantPaymentClient = checkoutComPaymentClient
-        .withBaseUrl(CheckoutComProperties.liveBaseUrl(storeSubdomainPrefix));
+        .forSubdomain(storeSubdomainPrefix, env);
 
 // 1) 저장된 Instrument ID(src_...) + 최초 CIT 결제 ID로 MIT 정기결제 요청
 CheckoutComPaymentRequest mitReq = new CheckoutComPaymentRequest(

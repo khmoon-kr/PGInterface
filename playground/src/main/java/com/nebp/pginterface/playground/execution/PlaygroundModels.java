@@ -17,6 +17,8 @@ public final class PlaygroundModels {
             String pgId,
             String apiId,
             String targetMode,
+            String endpointEnvironment,
+            String subdomainPrefix,
             String simulateOutcome,
             String baseUrlOverride,
             AuthInput auth,
@@ -25,6 +27,33 @@ public final class PlaygroundModels {
             String extraParam,
             String requestJson
     ) {
+        public PlaygroundExecuteCommand(
+                String pgId,
+                String apiId,
+                String targetMode,
+                String simulateOutcome,
+                String baseUrlOverride,
+                AuthInput auth,
+                Map<String, String> pathParams,
+                String idempotencyKey,
+                String extraParam,
+                String requestJson
+        ) {
+            this(
+                    pgId,
+                    apiId,
+                    targetMode,
+                    null,
+                    null,
+                    simulateOutcome,
+                    baseUrlOverride,
+                    auth,
+                    pathParams,
+                    idempotencyKey,
+                    extraParam,
+                    requestJson
+            );
+        }
     }
 
     public record AuthInput(
@@ -40,6 +69,7 @@ public final class PlaygroundModels {
             int statusCode,
             long durationMs,
             String targetMode,
+            String resolvedEnvironment,
             String effectiveBaseUrl,
             String javaReturnOrExceptionType,
             String summaryMessage,

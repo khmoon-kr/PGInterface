@@ -363,6 +363,7 @@ final class CheckoutOmiseStripeCatalogs {
                 null,
                 "https://api.sandbox.checkout.com",
                 "https://api.checkout.com",
+                true,
                 "https://api-reference.checkout.com",
                 "Flow 결제 세션(CheckoutComSessionClient)과 Unified Payments 승인·MIT·사후관리(CheckoutComPaymentClient) 및 테넌트 서브도메인 URL을 지원합니다.",
                 apis
@@ -757,6 +758,7 @@ final class CheckoutOmiseStripeCatalogs {
                 null,
                 "https://api.omise.co",
                 "https://api.omise.co",
+                false,
                 "https://www.omise.co/api-reference",
                 "Omise-Version: 2019-05-29 고정 헤더 기반 카드 승인·3DS·매입·역거래·환불(OmiseChargeClient)과 빌링 고객·저장 카드 관리(OmiseCustomerClient)를 지원합니다.",
                 apis
@@ -1229,6 +1231,7 @@ final class CheckoutOmiseStripeCatalogs {
                 "선택: Connect 하위 계정 (예: acct_1ConnectStore)",
                 "https://api.stripe.com",
                 "https://api.stripe.com",
+                false,
                 "https://docs.stripe.com/api",
                 "최신 GA 2026-12-16.endive 버전 기반으로 record DTO를 중첩 브래킷 Form-UrlEncoded로 전송하고 JSON 응답을 역직렬화합니다.",
                 apis

@@ -426,6 +426,64 @@ class WorldpayAccessPaymentClientTest {
         server.verify();
     }
 
+    /**
+     * 단일 {@link WorldpayAccessPaymentClient} Bean에서 {@code forEnvironment(EndpointEnvironment)}를 통해
+     * 요청마다 샌드박스({@code https://try.access.worldpay.com})와 운영({@code https://access.worldpay.com})
+     * 엔드포인트로 동적 전환하고 허용되지 않은 호스트 오버라이드를 차단하는지 검증합니다.
+     */
+    @Test
+    void switchesBetweenSandboxAndLiveEndpointsPerRequestUsingForEnvironment() {
+        String responseJson = """
+                {
+                  "outcome": "authorized",
+                  "transactionReference": "TX-ENV-01"
+                }
+                """;
+
+        server.expect(requestTo("https://try.access.worldpay.com/api/payments"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, expectedBasicHeader("wp_user_store_a", "wp_secret_pass_a")))
+                .andExpect(header("WP-Api-Version", "2024-06-01"))
+                .andRespond(withStatus(HttpStatus.CREATED)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(responseJson));
+
+        server.expect(requestTo("https://access.worldpay.com/api/payments"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, expectedBasicHeader("wp_user_store_b", "wp_secret_pass_b")))
+                .andExpect(header("WP-Api-Version", "2024-06-01"))
+                .andRespond(withStatus(HttpStatus.CREATED)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(responseJson));
+
+        WorldpayAccessPaymentRequest request = WorldpayAccessPaymentRequest.of(
+                "TX-ENV-01",
+                WorldpayAccessMerchantInfo.of("entity_kr_01"),
+                WorldpayAccessInstructionInfo.card(
+                        WorldpayAccessCardInstrument.storedToken("https://try.access.worldpay.com/api/tokens/tok_01", null),
+                        WorldpayAccessNarrativeInfo.of("NEBP STORE"),
+                        WorldpayAccessValueInfo.of("GBP", 1000L),
+                        null,
+                        null
+                )
+        );
+
+        WorldpayAccessPaymentResponse sandboxRes = client
+                .forEnvironment(com.nebp.pginterface.v2.core.http.EndpointEnvironment.SANDBOX)
+                .createPayment(STORE_A_AUTH, request);
+        WorldpayAccessPaymentResponse liveRes = client
+                .forEnvironment(com.nebp.pginterface.v2.core.http.EndpointEnvironment.LIVE)
+                .createPayment(STORE_B_AUTH, request);
+
+        assertThat(sandboxRes.outcome()).isEqualTo("authorized");
+        assertThat(liveRes.outcome()).isEqualTo("authorized");
+
+        assertThatThrownBy(() -> client.withBaseUrl("https://evil.example.com"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        server.verify();
+    }
+
     private static String expectedBasicHeader(String username, String password) {
         String raw = username + ":" + password;
         return "Basic " + Base64.getEncoder().encodeToString(raw.getBytes(StandardCharsets.UTF_8));

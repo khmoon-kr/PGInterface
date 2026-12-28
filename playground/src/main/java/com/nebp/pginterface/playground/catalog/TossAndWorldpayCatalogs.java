@@ -246,6 +246,7 @@ final class TossAndWorldpayCatalogs {
                 null,
                 "https://api.tosspayments.com",
                 "https://api.tosspayments.com",
+                false,
                 "https://docs.tosspayments.com/reference",
                 "일반 결제 승인·취소·조회(TossPaymentsPaymentClient)와 자동결제 빌링키 발급·과금·삭제(TossPaymentsBillingClient)를 지원합니다.",
                 apis
@@ -686,6 +687,7 @@ final class TossAndWorldpayCatalogs {
                 null,
                 "https://try.access.worldpay.com",
                 "https://access.worldpay.com",
+                true,
                 "https://docs.worldpay.com/access/products/payments/openapi",
                 "2024-06-01 버전의 카드 결제·Integrated 3DS(DDC/Challenge)와 HATEOAS _links/_actions 원문 URI 기반 사후관리를 지원합니다.",
                 apis
@@ -1008,6 +1010,7 @@ final class TossAndWorldpayCatalogs {
                 null,
                 "https://secure-test.worldpay.com",
                 "https://secure.worldpay.com",
+                true,
                 "https://docs.worldpay.com/apis/wpg",
                 "외부에서는 JSON/record DTO로 다루고 내부에서 XXE 차단 StAX/DOM 코덱이 paymentService v1.4 XML로 직렬화·역직렬화합니다.",
                 apis

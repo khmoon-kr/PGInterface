@@ -42,7 +42,7 @@ public class WorldpayAccessRestClientConfig {
     ) {
         RestClientOptions options = RestClientOptions.of(
                 "WorldpayAccess",
-                props.baseUrl(),
+                props.activeBaseUrl(),
                 props.connectTimeout(),
                 props.readTimeout(),
                 WorldpayAccessMasking.MASKER

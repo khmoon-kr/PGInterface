@@ -37,7 +37,7 @@ public class WorldpayWpgRestClientConfig {
     ) {
         RestClientOptions options = RestClientOptions.xml(
                 "WorldpayWpg",
-                props.baseUrl(),
+                props.activeBaseUrl(),
                 props.connectTimeout(),
                 props.readTimeout(),
                 WorldpayWpgMasking.MASKER

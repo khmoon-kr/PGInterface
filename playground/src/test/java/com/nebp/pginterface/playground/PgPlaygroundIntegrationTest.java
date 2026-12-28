@@ -6,12 +6,15 @@ import com.nebp.pginterface.playground.catalog.CatalogModels.ApiEndpointSpec;
 import com.nebp.pginterface.playground.catalog.CatalogModels.PathParamSpec;
 import com.nebp.pginterface.playground.catalog.CatalogModels.PayloadPresetSpec;
 import com.nebp.pginterface.playground.catalog.CatalogModels.PgProviderSpec;
+import com.nebp.pginterface.playground.execution.PlaygroundExecutionService;
+import com.nebp.pginterface.playground.execution.PlaygroundExecutionService.ResolvedTarget;
 import com.nebp.pginterface.playground.execution.PlaygroundModels.AuthInput;
 import com.nebp.pginterface.playground.execution.PlaygroundModels.PlaygroundExecuteCommand;
 import com.nebp.pginterface.playground.execution.PlaygroundModels.PlaygroundExecuteResult;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,13 +26,16 @@ import org.springframework.http.ResponseEntity;
 
 /**
  * 플레이그라운드 웹 서버의 정적 UI, 6개 PG · 62개 API 카탈로그 및 전체 프리셋의
- * 실제 {@code com.nebp.pginterface.v2} SDK End-to-End 실행·마스킹·예외 분기를 전수 검증하는 통합 테스트입니다.
+ * 실제 {@code com.nebp.pginterface.v2} SDK End-to-End 실행·마스킹·예외 분기·환경 라우팅을 전수 검증하는 통합 테스트입니다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PgPlaygroundIntegrationTest {
 
     @Autowired
     private TestRestTemplate restTemplate;
+
+    @Autowired
+    private PlaygroundExecutionService executionService;
 
     @Test
     void servesIndexHtmlAndExecutesAll62ApisAndAllPresetsEndToEnd() {
@@ -48,8 +54,12 @@ class PgPlaygroundIntegrationTest {
         List<PgProviderSpec> catalog = catalogResp.getBody();
         assertThat(catalog).hasSize(6);
 
+        Set<String> urlSeparatedPgs = Set.of("worldpayaccess", "worldpaywpg", "checkoutcom");
         int totalApis = 0;
         for (PgProviderSpec pg : catalog) {
+            assertThat(pg.separateEnvironmentUrls())
+                    .as("separateEnvironmentUrls flag for %s", pg.id())
+                    .isEqualTo(urlSeparatedPgs.contains(pg.id()));
             AuthInput auth = new AuthInput(
                     pg.defaultMockUsername(),
                     pg.defaultMockPassword(),
@@ -125,6 +135,73 @@ class PgPlaygroundIntegrationTest {
             }
         }
         assertThat(totalApis).isEqualTo(62);
+    }
+
+    @Test
+    void resolvesLiveAndSandboxAndSubdomainEndpointsAcrossProviders() {
+        ResolvedTarget wpSandbox = executionService.resolveTargetEndpoint(
+                new PlaygroundExecuteCommand("worldpayaccess", "worldpayaccess.createPayment", "LIVE", "SANDBOX", null, "SUCCESS", null, null, Map.of(), null, null, "{}"),
+                18080, "t1");
+        assertThat(wpSandbox.resolvedEnvironment()).isEqualTo("SANDBOX");
+        assertThat(wpSandbox.effectiveBaseUrl()).isEqualTo("https://try.access.worldpay.com");
+
+        ResolvedTarget wpLive = executionService.resolveTargetEndpoint(
+                new PlaygroundExecuteCommand("worldpayaccess", "worldpayaccess.createPayment", "LIVE", "LIVE", null, "SUCCESS", null, null, Map.of(), null, null, "{}"),
+                18080, "t2");
+        assertThat(wpLive.resolvedEnvironment()).isEqualTo("LIVE");
+        assertThat(wpLive.effectiveBaseUrl()).isEqualTo("https://access.worldpay.com");
+
+        ResolvedTarget wpgSandbox = executionService.resolveTargetEndpoint(
+                new PlaygroundExecuteCommand("worldpaywpg", "worldpaywpg.authorize", "LIVE", "SANDBOX", null, "SUCCESS", null, null, Map.of(), null, null, "{}"),
+                18080, "t3");
+        assertThat(wpgSandbox.resolvedEnvironment()).isEqualTo("SANDBOX");
+        assertThat(wpgSandbox.effectiveBaseUrl()).isEqualTo("https://secure-test.worldpay.com");
+
+        ResolvedTarget wpgLive = executionService.resolveTargetEndpoint(
+                new PlaygroundExecuteCommand("worldpaywpg", "worldpaywpg.authorize", "LIVE", "LIVE", null, "SUCCESS", null, null, Map.of(), null, null, "{}"),
+                18080, "t4");
+        assertThat(wpgLive.resolvedEnvironment()).isEqualTo("LIVE");
+        assertThat(wpgLive.effectiveBaseUrl()).isEqualTo("https://secure.worldpay.com");
+
+        ResolvedTarget ckoSandboxSub = executionService.resolveTargetEndpoint(
+                new PlaygroundExecuteCommand("checkoutcom", "checkoutcom.getPayment", "LIVE", "SANDBOX", "Store-KR", "SUCCESS", null, null, Map.of(), null, null, null),
+                18080, "t5");
+        assertThat(ckoSandboxSub.resolvedEnvironment()).isEqualTo("SANDBOX");
+        assertThat(ckoSandboxSub.effectiveBaseUrl()).isEqualTo("https://store-kr.api.sandbox.checkout.com");
+
+        ResolvedTarget ckoLiveSub = executionService.resolveTargetEndpoint(
+                new PlaygroundExecuteCommand("checkoutcom", "checkoutcom.getPayment", "LIVE", "LIVE", "Store-KR", "SUCCESS", null, null, Map.of(), null, null, null),
+                18080, "t6");
+        assertThat(ckoLiveSub.resolvedEnvironment()).isEqualTo("LIVE");
+        assertThat(ckoLiveSub.effectiveBaseUrl()).isEqualTo("https://store-kr.api.checkout.com");
+
+        ResolvedTarget stripeSingle = executionService.resolveTargetEndpoint(
+                new PlaygroundExecuteCommand("stripe", "stripe.getPaymentIntent", "LIVE", null, null, "SUCCESS", null, null, Map.of(), null, null, null),
+                18080, "t7");
+        assertThat(stripeSingle.resolvedEnvironment()).isEqualTo("SINGLE");
+        assertThat(stripeSingle.effectiveBaseUrl()).isEqualTo("https://api.stripe.com");
+
+        // Fail-Fast block on untrusted CUSTOM baseUrl in LIVE mode without making external network requests
+        PlaygroundExecuteCommand evilCustomCmd = new PlaygroundExecuteCommand(
+                "worldpaywpg",
+                "worldpaywpg.inquireOrder",
+                "LIVE",
+                "CUSTOM",
+                null,
+                "SUCCESS",
+                "https://evil.example.com",
+                new AuthInput("u", "p", "", ""),
+                Map.of(),
+                null,
+                null,
+                "{\"merchantCode\":\"M1\",\"orderCode\":\"O1\"}"
+        );
+        PlaygroundExecuteResult blocked =
+                restTemplate.postForObject("/api/playground/execute", evilCustomCmd, PlaygroundExecuteResult.class);
+        assertThat(blocked).isNotNull();
+        assertThat(blocked.outcomeType()).isEqualTo("VALIDATION_ERROR");
+        assertThat(blocked.resolvedEnvironment()).isEqualTo("CUSTOM");
+        assertThat(blocked.sdkMaskedLogs()).isEmpty();
     }
 
     @Test

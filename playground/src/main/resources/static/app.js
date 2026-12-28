@@ -8,7 +8,9 @@ const state = {
   showSecrets: false,
   activeInspectorTab: 'response',
   authPerPg: {},
-  baseUrlPerPg: {},
+  envPerPg: {},
+  subdomainPerPg: {},
+  customBaseUrlPerPg: {},
   lastResult: null,
   history: []
 };
@@ -64,6 +66,46 @@ function currentApi() {
   const pg = currentPg();
   if (!pg) return null;
   return pg.apis.find((a) => a.id === state.selectedApiId) || null;
+}
+
+function computeDisplayTargetUrl(pg) {
+  const env = state.envPerPg[pg.id];
+  if (env === 'CUSTOM') {
+    return state.customBaseUrlPerPg[pg.id] || '';
+  }
+  if (!pg.separateEnvironmentUrls) {
+    return pg.defaultLiveBaseUrl;
+  }
+  if (pg.id === 'checkoutcom') {
+    const prefix = (state.subdomainPerPg[pg.id] || '').trim().toLowerCase();
+    if (prefix) {
+      return env === 'LIVE'
+        ? `https://${prefix}.api.checkout.com`
+        : `https://${prefix}.api.sandbox.checkout.com`;
+    }
+  }
+  return env === 'LIVE' ? pg.defaultLiveBaseUrl : pg.defaultSandboxBaseUrl;
+}
+
+function adaptWorldpayHateoasSampleOrigin(pg, rawValue) {
+  if (pg.id !== 'worldpayaccess' || state.targetMode !== 'LIVE' || !rawValue) {
+    return rawValue;
+  }
+  const env = state.envPerPg[pg.id];
+  if (env === 'LIVE' && rawValue.startsWith('https://try.access.worldpay.com/')) {
+    return 'https://access.worldpay.com' + rawValue.substring('https://try.access.worldpay.com'.length);
+  }
+  if (env === 'SANDBOX' && rawValue.startsWith('https://access.worldpay.com/')) {
+    return 'https://try.access.worldpay.com' + rawValue.substring('https://access.worldpay.com'.length);
+  }
+  return rawValue;
+}
+
+function syncExistingWorldpayHateoasInputs(pg) {
+  if (pg.id !== 'worldpayaccess' || state.targetMode !== 'LIVE') return;
+  document.querySelectorAll('.path-param-input').forEach((input) => {
+    input.value = adaptWorldpayHateoasSampleOrigin(pg, input.value);
+  });
 }
 
 function generateUuid() {
@@ -123,7 +165,9 @@ async function initCatalog() {
       bearerToken: pg.defaultMockBearerToken || '',
       extraHeaderValue: ''
     };
-    state.baseUrlPerPg[pg.id] = pg.defaultSandboxBaseUrl || pg.defaultLiveBaseUrl || '';
+    state.envPerPg[pg.id] = pg.separateEnvironmentUrls ? 'SANDBOX' : 'SINGLE';
+    state.subdomainPerPg[pg.id] = '';
+    state.customBaseUrlPerPg[pg.id] = pg.defaultSandboxBaseUrl || pg.defaultLiveBaseUrl || '';
     pg.apis.forEach((api) => {
       totalClients.add(api.clientName);
       totalApis += 1;
@@ -171,9 +215,13 @@ function renderPgTabs() {
     btn.type = 'button';
     btn.id = `pg-tab-${pg.id}`;
     btn.className = `pg-tab-btn${pg.id === state.selectedPgId ? ' active' : ''}`;
+    const envBadge = pg.separateEnvironmentUrls
+      ? '<span class="pg-env-badge" title="Live / Sandbox 엔드포인트 URL 분리">Live/Sandbox URL 분리</span>'
+      : '';
     btn.innerHTML = `
       <span class="pg-tab-name">${escapeHtml(pg.name)}</span>
       <span class="pg-tab-proto">${escapeHtml(pg.protocolBadge)}</span>
+      ${envBadge}
       <span class="pg-tab-count">${pg.apis.length} APIs</span>
     `;
     btn.addEventListener('click', () => selectPg(pg.id));
@@ -185,7 +233,10 @@ function renderPgSummary() {
   const pg = currentPg();
   if (!pg) return;
   els.pgVersionChip.textContent = pg.versionHeader;
-  els.pgSummaryText.textContent = `${pg.koName} — ${pg.summary}`;
+  const endpointNote = pg.separateEnvironmentUrls
+    ? ` [Live: ${pg.defaultLiveBaseUrl} | Sandbox: ${pg.defaultSandboxBaseUrl}]`
+    : ` [단일 URL: ${pg.defaultLiveBaseUrl} · 인증키로 환경 구분]`;
+  els.pgSummaryText.textContent = `${pg.koName} — ${pg.summary}${endpointNote}`;
   els.pgPortalDocLink.href = pg.officialDocsUrl;
   els.pgPortalDocLink.textContent = `${pg.name} 공식 API 레퍼런스 ↗`;
 }
@@ -259,6 +310,7 @@ function renderApiSpec(api) {
 
 function renderAuthAndParams(pg, api) {
   const auth = state.authPerPg[pg.id];
+  const envMode = state.envPerPg[pg.id];
   const secretInputType = state.showSecrets ? 'text' : 'password';
   els.toggleSecretBtn.textContent = state.showSecrets ? '인증키 숨김' : '인증키 표시';
 
@@ -274,13 +326,58 @@ function renderAuthAndParams(pg, api) {
         </select>
       </div>
     `;
+  } else if (pg.separateEnvironmentUrls) {
+    authHtml += `
+      <div class="field-group">
+        <label class="field-label" for="endpoint-env-select">대상 엔드포인트 환경 (Sandbox / Live)</label>
+        <select id="endpoint-env-select" class="field-select">
+          <option value="SANDBOX" ${envMode === 'SANDBOX' ? 'selected' : ''}>SANDBOX (테스트) — ${escapeHtml(pg.defaultSandboxBaseUrl)}</option>
+          <option value="LIVE" ${envMode === 'LIVE' ? 'selected' : ''}>LIVE (운영) — ${escapeHtml(pg.defaultLiveBaseUrl)}</option>
+          <option value="CUSTOM" ${envMode === 'CUSTOM' ? 'selected' : ''}>직접 입력 (Custom HTTPS Base URL)</option>
+        </select>
+      </div>
+    `;
+    if (pg.id === 'checkoutcom' && envMode !== 'CUSTOM') {
+      authHtml += `
+        <div class="field-group">
+          <label class="field-label" for="cko-subdomain-input">체크아웃닷컴 서브도메인 Prefix (선택)</label>
+          <input id="cko-subdomain-input" type="text" class="field-input" value="${escapeHtml(state.subdomainPerPg[pg.id])}" placeholder="예: merchant01 (공백 시 기본 도메인)" />
+        </div>
+      `;
+    }
+    if (envMode === 'CUSTOM') {
+      authHtml += `
+        <div class="field-group">
+          <label class="field-label" for="live-baseurl-input">직접 입력 HTTPS Base URL</label>
+          <input id="live-baseurl-input" type="url" class="field-input" value="${escapeHtml(state.customBaseUrlPerPg[pg.id])}" placeholder="https://..." />
+        </div>
+      `;
+    } else {
+      authHtml += `
+        <div class="field-group">
+          <label class="field-label" for="resolved-baseurl-preview">활성 엔드포인트 URL (SDK forEnvironment 매핑)</label>
+          <input id="resolved-baseurl-preview" type="text" readonly class="field-input readonly-url" value="${escapeHtml(computeDisplayTargetUrl(pg))}" />
+        </div>
+      `;
+    }
   } else {
     authHtml += `
       <div class="field-group">
-        <label class="field-label" for="live-baseurl-input">외부 PG HTTPS Base URL</label>
-        <input id="live-baseurl-input" type="url" class="field-input" value="${escapeHtml(state.baseUrlPerPg[pg.id])}" placeholder="https://..." />
+        <label class="field-label" for="endpoint-env-select">엔드포인트 URL 구성 (단일 엔드포인트 PG)</label>
+        <select id="endpoint-env-select" class="field-select">
+          <option value="SINGLE" ${envMode !== 'CUSTOM' ? 'selected' : ''}>단일 공식 URL (${escapeHtml(pg.defaultLiveBaseUrl)} · test_/live_ 인증키로 구분)</option>
+          <option value="CUSTOM" ${envMode === 'CUSTOM' ? 'selected' : ''}>직접 입력 (Custom HTTPS Base URL)</option>
+        </select>
       </div>
     `;
+    if (envMode === 'CUSTOM') {
+      authHtml += `
+        <div class="field-group">
+          <label class="field-label" for="live-baseurl-input">직접 입력 HTTPS Base URL</label>
+          <input id="live-baseurl-input" type="url" class="field-input" value="${escapeHtml(state.customBaseUrlPerPg[pg.id])}" placeholder="https://..." />
+        </div>
+      `;
+    }
   }
 
   if (pg.authType === 'BASIC_SECRET_ONLY') {
@@ -325,10 +422,26 @@ function renderAuthAndParams(pg, api) {
       state.simulateOutcome = e.target.value;
     });
   }
+  const envSelect = document.getElementById('endpoint-env-select');
+  if (envSelect) {
+    envSelect.addEventListener('change', (e) => {
+      state.envPerPg[pg.id] = e.target.value;
+      renderAuthAndParams(pg, api);
+      syncExistingWorldpayHateoasInputs(pg);
+    });
+  }
+  const subdomainInput = document.getElementById('cko-subdomain-input');
+  if (subdomainInput) {
+    subdomainInput.addEventListener('input', (e) => {
+      state.subdomainPerPg[pg.id] = e.target.value;
+      const previewEl = document.getElementById('resolved-baseurl-preview');
+      if (previewEl) previewEl.value = computeDisplayTargetUrl(pg);
+    });
+  }
   const baseUrlInput = document.getElementById('live-baseurl-input');
   if (baseUrlInput) {
     baseUrlInput.addEventListener('input', (e) => {
-      state.baseUrlPerPg[pg.id] = e.target.value;
+      state.customBaseUrlPerPg[pg.id] = e.target.value;
     });
   }
   const userEl = document.getElementById('auth-username-input');
@@ -343,6 +456,9 @@ function renderAuthAndParams(pg, api) {
   // Path params, Idempotency-Key & extra param
   let paramHtml = '';
   (api.pathParams || []).forEach((pp) => {
+    const initialVal = pp.actionHref
+      ? adaptWorldpayHateoasSampleOrigin(pg, pp.defaultValue)
+      : pp.defaultValue;
     paramHtml += `
       <div class="field-group ${pp.actionHref ? 'full-width' : ''}">
         <label class="field-label" for="path-param-${escapeHtml(pp.name)}">${escapeHtml(pp.label)}</label>
@@ -351,7 +467,7 @@ function renderAuthAndParams(pg, api) {
           data-param-name="${escapeHtml(pp.name)}"
           type="text"
           class="field-input path-param-input"
-          value="${escapeHtml(pp.defaultValue)}"
+          value="${escapeHtml(initialVal)}"
         />
       </div>
     `;
@@ -494,13 +610,19 @@ async function executeCurrentApi() {
 
   const idemEl = document.getElementById('idempotency-key-input');
   const extraEl = document.getElementById('extra-param-input');
+  const envMode = state.envPerPg[pg.id];
+  const isLiveTarget = state.targetMode === 'LIVE';
 
   const payload = {
     pgId: pg.id,
     apiId: api.id,
     targetMode: state.targetMode,
+    endpointEnvironment: isLiveTarget && envMode !== 'SINGLE' ? envMode : null,
+    subdomainPrefix: (isLiveTarget && pg.id === 'checkoutcom' && envMode !== 'CUSTOM')
+      ? ((state.subdomainPerPg[pg.id] || '').trim() || null)
+      : null,
     simulateOutcome: state.simulateOutcome,
-    baseUrlOverride: state.targetMode === 'LIVE' ? state.baseUrlPerPg[pg.id] : null,
+    baseUrlOverride: (isLiveTarget && envMode === 'CUSTOM') ? state.customBaseUrlPerPg[pg.id] : null,
     auth: state.authPerPg[pg.id],
     pathParams,
     idempotencyKey: idemEl ? idemEl.value : null,
@@ -551,7 +673,10 @@ function renderExecutionResult(result) {
   };
   els.responseStatusPill.textContent = labelMap[result.outcomeType] || result.outcomeType;
   els.responseJavaTypeChip.textContent = result.javaReturnOrExceptionType || '-';
-  els.responseLatencyChip.textContent = `${result.durationMs} ms · ${result.targetMode}`;
+  const targetDetail = result.targetMode === 'LIVE'
+    ? `${result.resolvedEnvironment || 'LIVE'} · ${result.effectiveBaseUrl || ''}`
+    : result.targetMode;
+  els.responseLatencyChip.textContent = `${result.durationMs} ms · ${targetDetail}`;
 
   const prettyResponse = JSON.stringify(result.responseJson, null, 2);
   els.responseJsonViewer.innerHTML = highlightJson(prettyResponse);

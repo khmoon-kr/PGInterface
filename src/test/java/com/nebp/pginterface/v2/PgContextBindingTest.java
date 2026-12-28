@@ -2,6 +2,7 @@ package com.nebp.pginterface.v2;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nebp.pginterface.v2.core.http.EndpointEnvironment;
 import com.nebp.pginterface.v2.provider.checkoutcom.client.CheckoutComPaymentClient;
 import com.nebp.pginterface.v2.provider.checkoutcom.client.CheckoutComSessionClient;
 import com.nebp.pginterface.v2.provider.checkoutcom.config.CheckoutComProperties;
@@ -64,7 +65,7 @@ class PgContextBindingTest {
 
     /**
      * 고정 인증 키 프로퍼티 없이도 각 프로바이더의 {@link RestClient} 및 클라이언트 Bean이
-     * 기본 이름으로 등록되고 공통 URL·버전·타임아웃이 올바르게 바인딩되는지 검증합니다.
+     * 기본 이름으로 등록되고 공통 URL·샌드박스 URL·활성 환경·버전·타임아웃이 올바르게 바인딩되는지 검증합니다.
      */
     @Test
     void contextRegistersDefaultNamedBeansAndBindsPropertiesWithoutSecretKey() {
@@ -82,6 +83,11 @@ class PgContextBindingTest {
         assertThat(context.getBean("worldpayAccessManagementClient", WorldpayAccessManagementClient.class)).isNotNull();
 
         assertThat(worldpayAccessProperties.baseUrl()).isEqualTo(WorldpayAccessProperties.DEFAULT_BASE_URL);
+        assertThat(worldpayAccessProperties.sandboxBaseUrl()).isEqualTo(WorldpayAccessProperties.TRY_BASE_URL);
+        assertThat(worldpayAccessProperties.environment()).isEqualTo(EndpointEnvironment.LIVE);
+        assertThat(worldpayAccessProperties.activeBaseUrl()).isEqualTo(WorldpayAccessProperties.DEFAULT_BASE_URL);
+        assertThat(worldpayAccessProperties.resolveBaseUrl(EndpointEnvironment.SANDBOX))
+                .isEqualTo(WorldpayAccessProperties.TRY_BASE_URL);
         assertThat(worldpayAccessProperties.apiVersion()).isEqualTo(WorldpayAccessProperties.DEFAULT_API_VERSION);
         assertThat(worldpayAccessProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(worldpayAccessProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
@@ -91,6 +97,11 @@ class PgContextBindingTest {
         assertThat(context.getBean("worldpayWpgModificationClient", WorldpayWpgModificationClient.class)).isNotNull();
 
         assertThat(worldpayWpgProperties.baseUrl()).isEqualTo(WorldpayWpgProperties.DEFAULT_BASE_URL);
+        assertThat(worldpayWpgProperties.sandboxBaseUrl()).isEqualTo(WorldpayWpgProperties.TEST_BASE_URL);
+        assertThat(worldpayWpgProperties.environment()).isEqualTo(EndpointEnvironment.LIVE);
+        assertThat(worldpayWpgProperties.activeBaseUrl()).isEqualTo(WorldpayWpgProperties.DEFAULT_BASE_URL);
+        assertThat(worldpayWpgProperties.resolveBaseUrl(EndpointEnvironment.SANDBOX))
+                .isEqualTo(WorldpayWpgProperties.TEST_BASE_URL);
         assertThat(worldpayWpgProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(worldpayWpgProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
 
@@ -99,6 +110,11 @@ class PgContextBindingTest {
         assertThat(context.getBean("checkoutComPaymentClient", CheckoutComPaymentClient.class)).isNotNull();
 
         assertThat(checkoutComProperties.baseUrl()).isEqualTo(CheckoutComProperties.DEFAULT_BASE_URL);
+        assertThat(checkoutComProperties.sandboxBaseUrl()).isEqualTo(CheckoutComProperties.SANDBOX_BASE_URL);
+        assertThat(checkoutComProperties.environment()).isEqualTo(EndpointEnvironment.LIVE);
+        assertThat(checkoutComProperties.activeBaseUrl()).isEqualTo(CheckoutComProperties.DEFAULT_BASE_URL);
+        assertThat(checkoutComProperties.resolveBaseUrl(EndpointEnvironment.SANDBOX))
+                .isEqualTo(CheckoutComProperties.SANDBOX_BASE_URL);
         assertThat(checkoutComProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(checkoutComProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
 
@@ -119,6 +135,42 @@ class PgContextBindingTest {
         assertThat(stripeProperties.apiVersion()).isEqualTo(StripeProperties.DEFAULT_API_VERSION);
         assertThat(stripeProperties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(stripeProperties.readTimeout()).isEqualTo(Duration.ofSeconds(30));
+    }
+
+    /**
+     * 운영/샌드박스 엔드포인트가 분리된 프로바이더(Worldpay Access, Worldpay WPG, Checkout.com)에서
+     * {@code environment=sandbox} 설정만으로 기본 활성 URL이 각 샌드박스 URL로 전환되는지 검증합니다.
+     */
+    @Test
+    void bindsSandboxEnvironmentPropertyForUrlSeparatedProviders() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(
+                        WorldpayAccessRestClientConfig.class,
+                        WorldpayWpgRestClientConfig.class,
+                        CheckoutComRestClientConfig.class
+                )
+                .withPropertyValues(
+                        "nebp.pg.v2.worldpayaccess.environment=SANDBOX",
+                        "nebp.pg.v2.worldpaywpg.environment=sandbox",
+                        "nebp.pg.v2.checkoutcom.environment=SANDBOX"
+                )
+                .run(runnerContext -> {
+                    assertThat(runnerContext).hasNotFailed();
+                    WorldpayAccessProperties wpAccess = runnerContext.getBean(WorldpayAccessProperties.class);
+                    assertThat(wpAccess.environment()).isEqualTo(EndpointEnvironment.SANDBOX);
+                    assertThat(wpAccess.activeBaseUrl()).isEqualTo("https://try.access.worldpay.com");
+                    assertThat(wpAccess.liveBaseUrl()).isEqualTo("https://access.worldpay.com");
+
+                    WorldpayWpgProperties wpWpg = runnerContext.getBean(WorldpayWpgProperties.class);
+                    assertThat(wpWpg.environment()).isEqualTo(EndpointEnvironment.SANDBOX);
+                    assertThat(wpWpg.activeBaseUrl()).isEqualTo("https://secure-test.worldpay.com");
+                    assertThat(wpWpg.liveBaseUrl()).isEqualTo("https://secure.worldpay.com");
+
+                    CheckoutComProperties cko = runnerContext.getBean(CheckoutComProperties.class);
+                    assertThat(cko.environment()).isEqualTo(EndpointEnvironment.SANDBOX);
+                    assertThat(cko.activeBaseUrl()).isEqualTo("https://api.sandbox.checkout.com");
+                    assertThat(cko.liveBaseUrl()).isEqualTo("https://api.checkout.com");
+                });
     }
 
     /**
@@ -156,6 +208,8 @@ class PgContextBindingTest {
                     assertThat(runnerContext).hasBean("worldpayAccessRestClient");
                     WorldpayAccessProperties bound = runnerContext.getBean(WorldpayAccessProperties.class);
                     assertThat(bound.baseUrl()).isEqualTo(WorldpayAccessProperties.DEFAULT_BASE_URL);
+                    assertThat(bound.sandboxBaseUrl()).isEqualTo(WorldpayAccessProperties.TRY_BASE_URL);
+                    assertThat(bound.environment()).isEqualTo(EndpointEnvironment.LIVE);
                     assertThat(bound.apiVersion()).isEqualTo("2024-06-01");
                     assertThat(bound.connectTimeout()).isEqualTo(WorldpayAccessProperties.DEFAULT_CONNECT_TIMEOUT);
                     assertThat(bound.readTimeout()).isEqualTo(WorldpayAccessProperties.DEFAULT_READ_TIMEOUT);
@@ -177,6 +231,8 @@ class PgContextBindingTest {
                     assertThat(runnerContext).hasBean("worldpayWpgRestClient");
                     WorldpayWpgProperties bound = runnerContext.getBean(WorldpayWpgProperties.class);
                     assertThat(bound.baseUrl()).isEqualTo(WorldpayWpgProperties.DEFAULT_BASE_URL);
+                    assertThat(bound.sandboxBaseUrl()).isEqualTo(WorldpayWpgProperties.TEST_BASE_URL);
+                    assertThat(bound.environment()).isEqualTo(EndpointEnvironment.LIVE);
                     assertThat(bound.connectTimeout()).isEqualTo(WorldpayWpgProperties.DEFAULT_CONNECT_TIMEOUT);
                     assertThat(bound.readTimeout()).isEqualTo(WorldpayWpgProperties.DEFAULT_READ_TIMEOUT);
                 });
@@ -197,6 +253,8 @@ class PgContextBindingTest {
                     assertThat(runnerContext).hasBean("checkoutComRestClient");
                     CheckoutComProperties bound = runnerContext.getBean(CheckoutComProperties.class);
                     assertThat(bound.baseUrl()).isEqualTo(CheckoutComProperties.DEFAULT_BASE_URL);
+                    assertThat(bound.sandboxBaseUrl()).isEqualTo(CheckoutComProperties.SANDBOX_BASE_URL);
+                    assertThat(bound.environment()).isEqualTo(EndpointEnvironment.LIVE);
                     assertThat(bound.connectTimeout()).isEqualTo(CheckoutComProperties.DEFAULT_CONNECT_TIMEOUT);
                     assertThat(bound.readTimeout()).isEqualTo(CheckoutComProperties.DEFAULT_READ_TIMEOUT);
                 });
